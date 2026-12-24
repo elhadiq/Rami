@@ -286,6 +286,7 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
 .fld input,.code-in{font:700 18px Cairo,sans-serif;padding:6px 10px;border-radius:10px;border:2px solid #bbb;width:100%;box-sizing:border-box}
 .code-in{font:900 34px/1.2 ui-monospace,monospace;letter-spacing:12px;text-align:center;text-transform:uppercase}
 .badge.off{background:#c0392b;color:#fff}
+.nm .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#3ddc84;margin-inline-start:5px;vertical-align:middle;box-shadow:0 0 0 2px #0004}.nm .dot.off{background:#9a9a9a}
 </style>
 </head>
 <body>
@@ -1535,12 +1536,19 @@ function seats() {
   if (n === 3) return { L: 1, R: 2 };
   return { L: 1, T: 2, R: 3 };
 }
+// friends' table: is this player's phone connected? (null = computer or not a friends' table)
+function seatOnline(i) {
+  if (!NET.role || !S || i === 0 || !S.players[i]) return null;
+  if (NET.role === 'client' && i === S.hostSeat) return !NET.hostGone;
+  if (!S.players[i].human) return null;
+  return !S.players[i].off;
+}
 function oppHTML(i, dir) {
   const p = S.players[i];
   const cls = (S.current === i && (S.phase === 'draw' || S.phase === 'play') ? ' turn' : '') + (p.out ? ' out' : '');
   const n = p.out ? 0 : (dealing ? 0 : p.hand.length);
   const backs = Array.from({ length: Math.min(n, 15) }, () => '<div class="fb"></div>').join('');
-  return `<div class="opp${cls}" data-i="${i}"><div class="av">${esc(p.name.slice(0, 1))}</div><div class="tag"><div class="nm">${esc(p.name)}</div><div class="inf">${p.out ? 'أُقصي' : p.total}${S.dealer === i ? '<span class="badge d">موزع</span>' : ''}${p.opened ? '<span class="badge">نزل</span>' : ''}${p.away ? `<span class="badge off">${T('تقطع', 'منقطع')}</span>` : ''}${S.seen && S.seen[i] && S.seen[i].took.length ? `<span class="badge tk">${T('هزّ', 'أخذ')} ${S.seen[i].took.length}</span>` : ''}</div></div>
+  return `<div class="opp${cls}" data-i="${i}"><div class="av">${esc(p.name.slice(0, 1))}</div><div class="tag"><div class="nm">${esc(p.name)}${seatOnline(i) === null ? '' : `<i class="dot${seatOnline(i) ? '' : ' off'}"></i>`}</div><div class="inf">${p.out ? 'أُقصي' : p.total}${S.dealer === i ? '<span class="badge d">موزع</span>' : ''}${p.opened ? '<span class="badge">نزل</span>' : ''}${seatOnline(i) === false ? `<span class="badge off">${T('مقطوع', 'منقطع')}</span>` : ''}${S.seen && S.seen[i] && S.seen[i].took.length ? `<span class="badge tk">${T('هزّ', 'أخذ')} ${S.seen[i].took.length}</span>` : ''}</div></div>
     <div class="fan ${dir}">${backs}</div><span class="cnt">${p.out ? '–' : n}</span></div>`;
 }
 function render(dealt) {
@@ -1580,6 +1588,7 @@ function renderMsg() {
   let h = note ? `<span class="${noteErr ? 'err' : ''}">${note}</span>` : '';
   // the bar only says what just happened (or what went wrong); how to play lives in the menu
   if (S && NET.role === 'client' && NET.hostGone) h = `<span class="err">${T('مول الطابلة تقطع… كنتسناوه يرجع', 'انقطع صاحب الطاولة… ننتظر عودته')}</span>`;
+  else if (S && (S.phase === 'draw' || S.phase === 'play') && S.current !== 0 && seatOnline(S.current) === false) h = `<span class="err">${T('كنتسناو', 'ننتظر')} <b>${esc(S.players[S.current].name)}</b> ${T('يرجع…', 'ليعود…')}</span>`;
   else if (S && myTurn() && !h) h = 'دورك';
   else if (S && (S.phase === 'draw' || S.phase === 'play') && S.current !== 0 && !note && (busy || dealing || S.players[S.current].human)) {
     h = `دور <b>${esc(S.players[S.current].name)}</b>…`;
@@ -2713,7 +2722,7 @@ function hostMsg(msg) {
     const s = NET.seats[k]; s.nick = String(msg.nick || '').slice(0, 14) || T('صاحبي', 'صديق'); s.on = true; s.last = now;
     if (NET.started && S && S.players[k]) {
       S.players[k].nick = S.players[k].name = s.nick;
-      if (S.players[k].away) { S.players[k].away = false; S.players[k].human = true; say('<b>' + esc(s.nick) + '</b> ' + T('رجع للطابلة.', 'عاد إلى الطاولة.')); }
+      hostOnline(k, true);
     }
     hostMeta();
     netSend(msg.f, Object.assign(lobbyInfo(), { t: 'welcome', seat: k, code: NET.code }));
@@ -2723,12 +2732,12 @@ function hostMsg(msg) {
   }
   const k = seatOf(msg.f); if (k < 0) return;
   const s = NET.seats[k]; s.last = now;
-  if (!s.on) { s.on = true; if (NET.started && S && S.players[k].away) { S.players[k].away = false; S.players[k].human = true; save(); render(); } }
+  if (!s.on) { s.on = true; hostOnline(k, true); }
   if (msg.t === 'ping') { if (NET.started && (msg.seq || 0) < NET.seq) netPushNow(k); }
   else if (msg.t === 'act') { NET.hq.push({ k, a: msg.a }); hostRun(); }
   else if (msg.t === 'bye') {
     if (!NET.started) { NET.seats[k] = { kind: 'ai' }; hostLobbyAll(); if ($('box').querySelector('.lobby')) showLobby(); }
-    else { s.on = false; s.last = 0; hostAway(k); }
+    else { s.on = false; s.last = 0; hostOnline(k, false); }
   }
 }
 function hostBeat() {
@@ -2736,16 +2745,18 @@ function hostBeat() {
   NET.seats.forEach((s, k) => {
     if (s.kind !== 'friend') return;
     netSend(s.cid, { t: 'hb', seq: NET.seq });
-    if (s.on && now - (s.last || 0) > 20000) { s.on = false; if (!NET.started) { hostLobbyAll(); if ($('box').querySelector('.lobby')) showLobby(); } }
-    if (NET.started && !s.on && now - (s.last || 0) > 30000) hostAway(k);
+    if (s.on && now - (s.last || 0) > 12000) { s.on = false; if (!NET.started) { hostLobbyAll(); if ($('box').querySelector('.lobby')) showLobby(); } else hostOnline(k, false); }
   });
 }
-// a friend who left: the computer plays in his seat until he comes back
-function hostAway(k) {
-  if (!S || !S.players[k] || S.players[k].away || S.phase === 'roundEnd' || S.phase === 'gameOver') return;
-  S.players[k].away = true; S.players[k].human = false;
-  say('<b>' + esc(S.players[k].name) + '</b> ' + T('تقطع، الروبو كيلعب بلاصتو حتى يرجع.', 'انقطع، يلعب الحاسوب مكانه حتى يعود.'));
-  save(); render(); kick();
+// a friend's connection: everyone sees it; the game waits for him on his turn (nobody plays in his place)
+function hostOnline(k, on) {
+  if (!S || !NET.started || !S.players[k]) return;
+  const p = S.players[k];
+  if (p.away) { p.away = false; p.human = true; }   // tables saved by the older version
+  if (!!p.off === !on) return;
+  p.off = !on;
+  say('<b>' + esc(p.name) + '</b> ' + (on ? T('رجع للطابلة.', 'عاد إلى الطاولة.') : T('تقطع. كنتسناوه يرجع.', 'انقطع. ننتظر عودته.')));
+  save(); render();
 }
 function netNewGame() {
   const names = [T('نتا', 'أنت')], f = [false];
@@ -2776,6 +2787,7 @@ function viewFor(k) {
     v.players[j] = p;
   });
   v.stock = v.stock.map(() => 0);
+  v.hostSeat = R(0);
   v.current = R(S.current); v.dealer = R(S.dealer);
   if (v.winner !== undefined && v.winner !== null) v.winner = R(S.winner);
   if (v.redeal) v.redeal = { by: R(S.redeal.by), round: S.redeal.round };
