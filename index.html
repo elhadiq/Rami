@@ -100,6 +100,8 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
 @keyframes popin{from{transform:scale(.6);opacity:0}}
 .meld .card{margin-left:calc(var(--w)*-.48)}.meld .card:first-child{margin-left:0}
 .card.tb{--w:calc(var(--cw) / var(--cs) * .94 * var(--ts,1))}
+.card.down{background:var(--bk)!important;border:3px solid #fff;box-shadow:0 2px 6px #0007}
+#table .card.tb{--w:var(--tw,40px)}
 .zm{display:flex;align-items:center;justify-content:space-between;font-weight:700;padding:6px 0;border-bottom:1px solid #0001}
 .zm span{display:flex;align-items:center;gap:10px}
 .zm .zb{flex:none;width:52px;min-width:0;height:40px;font-size:22px;padding:0}
@@ -184,6 +186,7 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
 @media (orientation:landscape){
   :root{--cwb:calc(min(66px,calc((100vw - 60px)/13),calc((100dvh - 60px)/5.4)) * var(--cs));--cw:min(var(--cwb),max(calc((100dvh - 258px)/1.42),calc(100dvh*.24)))}
   .card.tb{--w:calc(var(--cw) / var(--cs) * .75 * var(--ts,1))}
+  #table .card.tb{--w:var(--tw,40px)}
   #app{max-width:none;border-inline-width:4px;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
   header{grid-column:1;grid-row:1;height:38px;padding:2px 6px}
   header h1{font-size:18px;flex:none}
@@ -1350,6 +1353,8 @@ function confetti(n = 46) {
 }
 function celebrate(text) { toast(text); confetti(); snd('win'); buzz([20, 40, 20]); }
 const BACK = '<div class="back"></div>';
+const DOWN = '<div class="card down"></div>';   // the card a player closes with lies face down (a joker stays visible)
+const closedDown = () => S && (S.phase === 'roundEnd' || S.phase === 'gameOver') && S.lastResult && S.lastResult.winner !== null && !S.lastResult.closingJoker && S.discard.length > 0;
 // الكومة ran out: the cards of القاع (all but the last) are gathered, shuffled and put back
 async function shuffleAnim(discRect) {
   say('انتهت الكومة: نضمس أوراق القاع ونرجعها إلى الكومة، وتبقى الورقة الأخيرة في القاع.');
@@ -1557,7 +1562,7 @@ function render(dealt) {
   $('pStock').innerHTML = `<div class="back"><i>${S.stock.length}</i></div><span class="lbl">الكومة</span>`;
   const top = S.discard[S.discard.length - 1];
   $('pDisc').className = 'pile' + ((mine && S.phase === 'draw' && top) || one ? ' glow' : '');
-  $('pDisc').innerHTML = (top ? cardHTML(top) : '<div class="ph"></div>') +
+  $('pDisc').innerHTML = (top ? (closedDown() ? DOWN : cardHTML(top)) : '<div class="ph"></div>') +
     L(`<span class="lbl">القاع</span><span class="sub">${one ? 'اضغط لترمي' : top && S.phase === 'draw' ? (S.firstFree ? 'ورقة حرة' : 'للنزول بها فقط') : ''}</span>`);
   const need = E.openingRequired(S);
   // before anyone opens, the empty table already says it; once you have opened it no longer concerns you
@@ -1603,6 +1608,7 @@ function renderTable() {
     });
   }
   popMelds.clear();
+  fitTable();
 }
 // what a joker on the table stands for, e.g. 7♥ (in a تيرسي the suit is open)
 function jokerRep(m, s) {
@@ -1680,15 +1686,15 @@ function renderActs() {
 }
 
 const SIZES = { small: 1.05, medium: 1.25, large: 1.45 };
-const HAND_STEPS = ['small', 'medium', 'large'], TABLE_STEPS = [.8, .9, 1, 1.12, 1.25];
+const HAND_STEPS = ['small', 'medium', 'large'], TABLE_STEPS = [.6, .8, 1, 1.25, 1.5, 1.8];
 function zoomLabel(which) {
   if (which === 'hand') return (HAND_STEPS.indexOf(prefs.cardSize) + 1 || 2) + '/3';
-  return (TABLE_STEPS.indexOf(+prefs.tableSize || 1) + 1 || 3) + '/5';
+  return (TABLE_STEPS.indexOf(+prefs.tableSize || 1) + 1 || 3) + '/' + TABLE_STEPS.length;
 }
 function zoom(which, d) {
   if (which === 'hand') { const i = Math.max(0, Math.min(2, HAND_STEPS.indexOf(prefs.cardSize) + d)); prefs.cardSize = HAND_STEPS[i < 0 ? 1 : i]; }
-  else { let i = TABLE_STEPS.indexOf(+prefs.tableSize || 1); if (i < 0) i = 2; prefs.tableSize = TABLE_STEPS[Math.max(0, Math.min(4, i + d))]; }
-  applySize(); save(); if (S) render();
+  else { let i = TABLE_STEPS.indexOf(+prefs.tableSize || 1); if (i < 0) i = 2; prefs.tableSize = TABLE_STEPS[Math.max(0, Math.min(TABLE_STEPS.length - 1, i + d))]; }
+  applySize(); save(); if (S) { render(); fitTable(); }
   const z = $(which === 'hand' ? 'zHand' : 'zTable'); if (z) z.textContent = zoomLabel(which);
 }
 function applySize() {
@@ -1709,6 +1715,28 @@ function fitDisc() {
   const sameCol = getComputedStyle($('acts')).gridColumnStart === getComputedStyle(pd).gridColumnStart;
   const lb = pd.querySelector('.lbl'), room = c.clientHeight - $('msg').offsetHeight - (sameCol ? $('acts').offsetHeight : 0) - (lb ? lb.offsetHeight : 0) - 12;
   pd.style.setProperty('--dw', Math.max(28, Math.min(cw * .8, room / 1.42)) + 'px');
+}
+// laid melds take the room the table has: big while there are few, smaller as more are laid
+function fitTable() {
+  const tb = $('table'); if (!tb || !S) return;
+  const ms = [...tb.querySelectorAll('.meld')];
+  if (!ms.length) { tb.style.removeProperty('--tw'); return; }
+  const cs = getComputedStyle(tb), W = tb.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2, H = tb.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 2;
+  if (W <= 0 || H <= 0) return;
+  const ns = ms.map(m => m.children.length), gap = 8, padX = 14, padY = 12;
+  const hc = document.querySelector('#hand .card'), cap = Math.max(40, Math.min(150, (hc ? hc.offsetWidth : 70) * 1.6) * (+prefs.tableSize || 1));
+  const fits = w => {
+    let x = 0, rows = 1;
+    for (const n of ns) {
+      const mw = w * (1 + .52 * (n - 1)) + padX;
+      if (mw > W) return false;
+      if (x && x + gap + mw > W) { rows++; x = mw; } else x += (x ? gap : 0) + mw;
+    }
+    return rows * (w * 1.42 + padY) + (rows - 1) * gap <= H;
+  };
+  let lo = 24, hi = cap;
+  if (fits(hi)) lo = hi; else for (let k = 0; k < 14; k++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
+  tb.style.setProperty('--tw', Math.floor(lo * 10) / 10 + 'px');
 }
 function fitHand() {
   fitDisc();
@@ -1734,7 +1762,7 @@ function fitHand() {
     h.querySelectorAll('.hrow').forEach(r => fitRow(r, '--rov'));
   } else fitRow(h, '--ov');
 }
-addEventListener('resize', () => { if (S) { fitHand(); } });
+addEventListener('resize', () => { if (S) { fitHand(); fitTable(); } });
 /* ---------- human actions ---------- */
 function act(res, okMsg) {
   if (!res.ok) { say(res.err, true); render(); return false; }
@@ -1813,7 +1841,7 @@ async function onDiscard(fromRect) {
   snd(r.won ? 'win' : 'card'); buzz(r.won ? [30, 50, 30] : 12);
   say(r.won ? (c.j ? 'أغلقتَ بالجوكر! العقوبة مضاعفة.' : 'أغلقتَ!') : 'رميتَ ' + cardName(c) + '.');
   save(); busy = true; render();
-  const el = discEl(); await fly(cardHTML(c), from, rectOf(el), 240, el);
+  const el = discEl(); await fly(r.won && !c.j ? DOWN : cardHTML(c), from, rectOf(el), 240, el);
   busy = false;
   if (r.won || r.ended) { afterRound(); return; }
   render(); kick();
@@ -2132,7 +2160,7 @@ async function kick() {
             say(who(i) + (r.won ? vb(i, 'close') + (c && c.j ? ' بالجوكر!' : '!') : vb(i, 'disc') + ' ' + (c ? cardName(c) : '')));
             render(); snd(r.won ? 'win' : 'card');
             const el = discEl();
-            if (c) await fly(cardHTML(c), from, rectOf(el), 300, el);
+            if (c) await fly(r.won && !c.j ? DOWN : cardHTML(c), from, rectOf(el), 300, el);
           }
         }
         if (!r || !r.ok) { broke = true; break; }
@@ -2323,8 +2351,8 @@ function showMenu() {
 function showSettings(fromStart, first) {
   const ck = k => prefs[k] ? 'checked' : '';
   modal(`<h2>الإعدادات</h2>
-    <div class="zm">${T('ورق اليد', 'أوراق اليد')}<span><button class="btn zb" data-zoom="hand" data-d="-1">−</button><b id="zHand">${zoomLabel('hand')}</b><button class="btn zb" data-zoom="hand" data-d="1">+</button></span></div>
-    <div class="zm">${T('ورق الطابلة', 'أوراق الطاولة')}<span><button class="btn zb" data-zoom="table" data-d="-1">−</button><b id="zTable">${zoomLabel('table')}</b><button class="btn zb" data-zoom="table" data-d="1">+</button></span></div>
+    <div class="zm">${T('حجم ورق اليد', 'حجم أوراق اليد')}<span><button class="btn zb" data-zoom="hand" data-d="-1">−</button><b id="zHand">${zoomLabel('hand')}</b><button class="btn zb" data-zoom="hand" data-d="1">+</button></span></div>
+    <div class="zm">${T('حجم ورق الطابلة', 'حجم أوراق الطاولة')}<span><button class="btn zb" data-zoom="table" data-d="-1">−</button><b id="zTable">${zoomLabel('table')}</b><button class="btn zb" data-zoom="table" data-d="1">+</button></span></div>
     <label>عدد اللاعبين<select id="sOpp">${[1, 2, 3].map(n => `<option value="${n}" ${prefs.opp == n ? 'selected' : ''}>${n + 1}</option>`).join('')}</select></label>
     <label>اللغة<select id="sLang"><option value="da" ${dz() ? 'selected' : ''}>الدارجة</option><option value="fu" ${dz() ? '' : 'selected'}>العربية</option></select></label>
     <div class="note">${T('لون الطابلة', 'لون الطاولة')}</div>
@@ -2396,6 +2424,7 @@ function showRules() {
   <li>يجب أن تبقى دائما ورقة في يدك لترميها في القاع.</li></ul>
   <h3>الإغلاق والنقاط</h3>
   <ul><li>من ينزّل كل أوراقه ويغلق بآخر ورقة في القاع يربح الطرح ولا يأخذ شيئا.</li>
+  <li>ورقة الإغلاق تُرمى مقلوبة في القاع، إلا الجوكر فيبقى ظاهرا.</li>
   <li>كل لاعب آخر يأخذ عقوبة: ${st.cardPenalty} عن كل ورقة باقية في يده، و${st.jokerPenalty} عن كل جوكر (14 ورقة = 140).</li>
   <li>إذا أغلق الرابح <b>بالجوكر</b> تتضاعف العقوبة: 20 عن كل ورقة (14 ورقة = 280).</li>
   <li>العقوبات تُجمع طرحا بعد طرح (الرول). من يبلغ <b>${st.limit}</b> يُقصى، وآخر من يبقى يربح اللعبة.</li></ul>
@@ -2449,6 +2478,7 @@ function showRulesDz(st) {
   <li>خاصك ديما تبقى عندك ورقة فيدك باش تلوّحها فالقاع.</li></ul>
   <h3>السدّة والحساب</h3>
   <ul><li>اللي هبّط الورق ديالو كامل وسدّ بآخر ورقة فالقاع، كيربح الطرح وما كياخذ والو.</li>
+  <li>الورقة اللي كتسدّ بيها كتلوّحها مقلوبة فالقاع، غير الجوكر كيبقى باين.</li>
   <li>كل واحد آخر كياخذ عقوبة: ${st.cardPenalty} على كل ورقة بقات فيدو، و${st.jokerPenalty} على كل جوكر (14 ورقة = 140).</li>
   <li>إلا سدّ الرابح <b>بالجوكر</b>، العقوبة كتضاعف: 20 على كل ورقة (14 ورقة = 280).</li>
   <li>العقوبات كيتجمعو طرح من بعد طرح (الرول). اللي وصل <b>${st.limit}</b> كيخرج، واللي بقى اللخر هو اللي ربح اللعبة.</li></ul>
@@ -2814,7 +2844,7 @@ async function hostApply(i, a) {
     } else if (a.t === 'discard') {
       say(who(i) + (r.won ? vb(i, 'close') + (c && c.j ? ' بالجوكر!' : '!') : vb(i, 'disc') + ' ' + (c ? cardName(c) : '')));
       render(); snd(r.won ? 'win' : 'card');
-      const el = discEl(); if (c) await fly(cardHTML(c), from, rectOf(el), 300, el);
+      const el = discEl(); if (c) await fly(r.won && !c.j ? DOWN : cardHTML(c), from, rectOf(el), 300, el);
     }
   } finally { busy = false; }
   if (S.redeal) { save(); return redealShow(); }
@@ -2899,8 +2929,9 @@ async function clientState(v) {
     else if (e.t === 'lay') { say(who(i) + vb(i, 'lay')); snd('meld'); }
     else if (e.t === 'add' || e.t === 'swap') { say(who(i) + vb(i, e.t === 'swap' ? 'swap' : 'add')); snd('card'); }
     else if (e.t === 'discard') {
-      say(who(i) + vb(i, 'disc') + (e.c ? ' ' + cardName(e.c) : '')); snd('card');
-      const el = discEl(); if (e.c) await fly(cardHTML(e.c), i === 0 ? smallRect($('hand')) : smallRect(oppEl(i)), rectOf(el), 260, el);
+      const closing = (v.phase === 'roundEnd' || v.phase === 'gameOver') && v.lastResult && v.lastResult.winner === i && e === evs.filter(x => x.t === 'discard').pop();
+      say(who(i) + (closing ? vb(i, 'close') + '!' : vb(i, 'disc') + (e.c ? ' ' + cardName(e.c) : ''))); snd(closing ? 'win' : 'card');
+      const el = discEl(); if (e.c) await fly(closing && !e.c.j ? DOWN : cardHTML(e.c), i === 0 ? smallRect($('hand')) : smallRect(oppEl(i)), rectOf(el), 260, el);
     }
   }
   NET.waitedFor = '';
