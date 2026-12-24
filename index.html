@@ -286,6 +286,10 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
 .fld input,.code-in{font:700 18px Cairo,sans-serif;padding:6px 10px;border-radius:10px;border:2px solid #bbb;width:100%;box-sizing:border-box}
 .code-in{font:900 34px/1.2 ui-monospace,monospace;letter-spacing:12px;text-align:center;text-transform:uppercase}
 .badge.off{background:#c0392b;color:#fff}
+#tmr{position:fixed;top:44px;left:50%;transform:translateX(-50%);z-index:6;display:none;align-items:center;gap:6px;padding:2px 10px 2px 4px;border-radius:16px;background:#0b2a1ccc;border:1px solid #f2c14e66;color:#fff;font:700 13px/1 Cairo,sans-serif;pointer-events:none;direction:rtl}
+#vote{position:fixed;top:70px;left:50%;transform:translateX(-50%);z-index:7;display:none;min-width:260px;max-width:92vw;background:#fbf7ec;color:#1b1b1b;border-radius:14px;padding:8px 12px;box-shadow:0 8px 30px #000a;border:2px solid #f2c14e;direction:rtl;font-size:14px}#vote.on{display:block}#vote .vs{font-size:12px;color:#555;margin-top:2px}#vote .row{margin-top:6px}
+#tmr.on{display:flex}#tmr i{width:20px;height:20px;border-radius:50%;background:conic-gradient(var(--tc,#f2c14e) calc(var(--p,1)*360deg),#ffffff22 0);display:block}
+#tmr b{font-variant-numeric:tabular-nums;min-width:18px;text-align:center}#tmr.low{border-color:#e74c3c}#tmr.low b{color:#ff8a80}
 .nm .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#3ddc84;margin-inline-start:5px;vertical-align:middle;box-shadow:0 0 0 2px #0004}.nm .dot.off{background:#9a9a9a}
 </style>
 </head>
@@ -319,6 +323,7 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
 </div>
 <div id="fx"></div>
 <div id="toast"></div>
+<div id="tmr"></div>
 <div id="rot"><div class="ph2"></div><p id="rotMsg">أدر الهاتف بالعرض لتلعب براحة</p><button class="btn pri" id="bPortrait">العب عموديا</button></div>
 <div id="modal"><div class="box" id="box"></div></div>
 
@@ -343,7 +348,8 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
     jokers: 4,             // عدد الجوكر في الكارطة (0 = بلا جوكر)
     openRuns: 1,           // شحال من سويفي خاص فأول هبطة
     openSets: 1,           // شحال من تيرسي خاص فأول هبطة
-    jokerCountsOpen: false // الجوكر ما كيتحسبش فنقط أول هبطة (الكلاسيكي)
+    jokerCountsOpen: false, // الجوكر ما كيتحسبش فنقط أول هبطة (الكلاسيكي)
+    turnTime: 0            // ثواني النوبة (0 = بلا وقت)
   };
 
   // suits: 0 ♠ بيك, 1 ♥ كور, 2 ♦ كارو, 3 ♣ تريفل
@@ -622,6 +628,7 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
     if (state.stock.length === 0 && !refillStock(state)) { endRoundDraw(state); return { ok: true, ended: true }; }
     var c = state.stock.pop();
     cur(state).hand.push(c);
+    state.lastDrawn = c.id;
     state.phase = 'play';
     state.firstFree = false;
     state.mustUse = null;
@@ -639,6 +646,7 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
     if (!canTakeDiscard(state)) return fail('لا يمكن أخذ ورقة القاع الآن');
     var c = state.discard.pop();
     cur(state).hand.push(c);
+    state.lastDrawn = c.id;
     state.phase = 'play';
     state.acted = false;
     if (state.firstFree) { state.firstFree = false; state.mustUse = null; state.tookFree = true; }
@@ -786,6 +794,27 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
     return { ok: true };
   }
 
+  // وقت النوبة سالا: يجبد من الكومة إلا مازال ما جبدش، ويلوّح ورقة عشوائية من يدو (ما كينزّل والو)
+  function autoTimeout(state) {
+    if (state.phase !== 'draw' && state.phase !== 'play') return fail('ماشي وقت اللعب');
+    var p = cur(state), drawn = null, r;
+    if (state.phase === 'play' && state.mustUse !== null && findIdx(p.hand, state.mustUse) >= 0) {
+      if (state.acted) state.mustUse = null;          // nothing else can be done with it now
+      else returnDiscard(state);
+    }
+    if (state.phase === 'draw') {
+      r = drawStock(state);
+      if (!r.ok || r.ended || r.redeal) { r.auto = true; return r; }
+      drawn = r.card;
+    }
+    var pick = p.hand[Math.floor(rand(state) * p.hand.length)].id;   // a random card from his hand
+    var c = p.hand[findIdx(p.hand, pick)];
+    r = discard(state, pick);
+    if (!r.ok) { state.mustUse = null; r = discard(state, pick); }
+    r.auto = true; r.drawn = drawn; r.card = c;
+    return r;
+  }
+
   function handPenalty(hand, st, mult) {
     var t = 0;
     hand.forEach(function (c) { t += c.j ? st.jokerPenalty : st.cardPenalty; });
@@ -857,7 +886,7 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
     newGame: newGame, startRound: startRound, fourJokers: fourJokers, openingRequired: openingRequired, nextRound: nextRound, nextAlive: nextAlive, aliveList: aliveList,
     drawStock: drawStock, canTakeDiscard: canTakeDiscard, takeDiscard: takeDiscard, returnDiscard: returnDiscard,
     layMelds: layMelds, addModes: addModes, addToMeld: addToMeld, discard: discard,
-    handPenalty: handPenalty, sortCards: sortCards, countCards: countCards, findIdx: findIdx
+    handPenalty: handPenalty, autoTimeout: autoTimeout, sortCards: sortCards, countCards: countCards, findIdx: findIdx
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
   else root.RamiEngine = Engine;
@@ -1207,7 +1236,7 @@ const $ = id => document.getElementById(id);
 const SUITS = E.SUIT_SYMBOLS, RL = E.RANK_LABELS;
 const SPEED = { fast: 200, normal: 420, slow: 800 };
 const AI_PEOPLE = [{ n: 'عمر', f: false }, { n: 'خديجة', f: true }, { n: 'يوسف', f: false }];
-const DEF_PREFS = { lang: 'da', felt: 'green', back: 'red', tableSize: 1, cardSize: 'medium', opp: 3, speed: 'normal', maxJ: 1, addOthers: true, swap: true, reshuffle: true, open: 71, limit: 680, jokers: 4, jcount: false, oRuns: 1, oSets: 1, sound: true, vib: true };
+const DEF_PREFS = { lang: 'da', felt: 'green', back: 'red', tableSize: 1, cardSize: 'medium', opp: 3, speed: 'normal', maxJ: 1, addOthers: true, swap: true, reshuffle: true, open: 71, limit: 680, jokers: 4, jcount: false, oRuns: 1, oSets: 1, turnTime: 0, sound: true, vib: true };
 const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let S = null, prefs = Object.assign({}, DEF_PREFS);
@@ -1221,6 +1250,7 @@ const L = t => (prefs.lang === 'fu' || typeof t !== 'string') ? t : t.replace(DZ
 const dz = () => prefs.lang !== 'fu';
 /* ---------- storage ---------- */
 function save() {
+  armTimer();
   try {
     localStorage.setItem('rami.prefs', JSON.stringify(prefs));
     if (S && S.net) { if (NET.role === 'host') localStorage.setItem('rami.netstate', JSON.stringify(S)); }   // a friends' table never replaces the solo game
@@ -1457,11 +1487,11 @@ function askPlayers(first) {
     x => { if (x === 'rules') return showSettings(true, first); if (x === 'friends') return showFriends(); if (!x) return; prefs.opp = +x - 1; save(); newGame(); });
 }
 // the rules chosen in the settings (the classic ones unless changed)
-const CLASSIC = { maxJ: 1, addOthers: true, swap: true, reshuffle: true, open: 71, limit: 680, jokers: 4, jcount: false, oRuns: 1, oSets: 1 };
+const CLASSIC = { maxJ: 1, addOthers: true, swap: true, reshuffle: true, open: 71, limit: 680, jokers: 4, jcount: false, oRuns: 1, oSets: 1, turnTime: 0 };
 function gameRules() {
   return { level: prefs.level || 'medium', maxJokersPerMeld: +prefs.maxJ || 1, addToOthers: !!prefs.addOthers, jokerSwap: !!prefs.swap, reshuffle: !!prefs.reshuffle,
     openingPoints: +prefs.open || 71, limit: +prefs.limit || 680, jokers: prefs.jokers === 0 ? 0 : 4, jokerCountsOpen: !!prefs.jcount,
-    openRuns: prefs.oRuns === undefined ? 1 : +prefs.oRuns, openSets: prefs.oSets === undefined ? 1 : +prefs.oSets };
+    openRuns: prefs.oRuns === undefined ? 1 : +prefs.oRuns, openSets: prefs.oSets === undefined ? 1 : +prefs.oSets, turnTime: +prefs.turnTime || 0 };
 }
 const isClassic = () => Object.keys(CLASSIC).every(k => prefs[k] === undefined || prefs[k] == CLASSIC[k]);
 // "سويفي وتيرسي" / "2 سويفي" / "تيرسي" … for the opening
@@ -1476,6 +1506,7 @@ function rulesLine() {
   const st = gameRules(), bits = [st.openingPoints + T(' نقطة', ' نقطة') + (st.jokers === 0 ? '' : st.jokerCountsOpen ? T(' بالجوكر', ' بالجوكر') : T(' بلا جوكر', ' بدون الجوكر')), needWords(st)];
   if (st.jokers === 0) bits.push(T('بلا جوكر فالكارطة', 'بدون جوكر في الأوراق'));
   if (st.limit !== 680) bits.push(T('الخروج ف', 'الإقصاء عند ') + st.limit);
+  if (st.turnTime) bits.push(T('النوبة ', 'الدور ') + st.turnTime + T(' ثانية', ' ثانية'));
   return T('القوانين ديالك: ', 'قواعدك: ') + bits.join('، ');
 }
 function newGame() {
@@ -2297,7 +2328,9 @@ async function afterRound() {
 }
 function nextRound() {
   if (S.phase !== 'roundEnd') return;
+  applyPassedRules();
   E.nextRound(S);
+  if (NET.role === 'host') checkPassedRules();
   roundIntro();
 }
 
@@ -2349,10 +2382,11 @@ function showMenu() {
     <button class="btn" data-x="stats">${T('الإحصائيات والشارات', 'الإحصائيات والشارات')}</button>
     ${NET.role ? '' : `<button class="btn" data-x="friends">${T('لعب مع الصحاب', 'العب مع الأصدقاء')}</button>`}
     ${NET.role === 'client' ? '' : '<button class="btn alt" data-x="new">لعبة جديدة</button>'}
+    ${NET.role && S && S.net && S.players.filter(p => p.cid).length > 1 ? `<button class="btn" data-x="propose">${T('اقترح تبديل القانون', 'اقترح تغيير قاعدة')}</button>` : ''}
     ${NET.role ? `<button class="btn alt" data-x="leave">${NET.role === 'host' ? T('سدّ الطابلة ورجع تلعب بوحدك', 'أغلق الطاولة والعب وحدك') : T('خرج من الطابلة', 'اخرج من الطاولة')}</button>` : ''}
     <button class="btn alt" data-x="">رجوع</button></div>`, x => {
     if (x === 'rules') showRules(); else if (x === 'settings') showSettings(); else if (x === 'scores') showScores(); else if (x === 'stats') showStats();
-    else if (x === 'friends') showFriends(); else if (x === 'leave') netLeave();
+    else if (x === 'friends') showFriends(); else if (x === 'leave') netLeave(); else if (x === 'propose') showPropose();
     else if (x === 'new') { if (NET.role === 'host') netNewGame(); else askPlayers(); }
   });
 }
@@ -2377,6 +2411,7 @@ function showSettings(fromStart, first) {
     <label>${T('الجوكر فنقط الهبطة', 'الجوكر في نقاط النزول')}<select id="sJc"><option value="0" ${prefs.jcount ? '' : 'selected'}>${T('ما كيتحسبش', 'لا يُحسب')}</option><option value="1" ${prefs.jcount ? 'selected' : ''}>${T('كيتحسب', 'يُحسب')}</option></select></label>
     <label>${T('شحال من سويفي فالهبطة', 'عدد السويفي في النزول')}<select id="sRuns">${[0, 1, 2, 3].map(n => `<option value="${n}" ${(prefs.oRuns === undefined ? 1 : prefs.oRuns) == n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <label>${T('شحال من تيرسي فالهبطة', 'عدد التيرسي في النزول')}<select id="sSets">${[0, 1, 2, 3].map(n => `<option value="${n}" ${(prefs.oSets === undefined ? 1 : prefs.oSets) == n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label>${T('وقت النوبة', 'وقت الدور')}<select id="sTime">${[0, 20, 30, 45, 60, 90, 120].map(n => `<option value="${n}" ${(+prefs.turnTime || 0) === n ? 'selected' : ''}>${n ? n + ' ' + T('ثانية', 'ثانية') : T('بلا وقت', 'بدون وقت')}</option>`).join('')}</select></label>
     <label>الجوكر في التركيبة الواحدة<select id="sMaxJ"><option value="1" ${prefs.maxJ == 1 ? 'selected' : ''}>جوكر واحد</option><option value="2" ${prefs.maxJ == 2 ? 'selected' : ''}>جوكران</option></select></label>
     <label>الإلصاق في تركيبات الآخرين<input type="checkbox" id="sAdd" ${ck('addOthers')}></label>
     <label>تبديل الجوكر الموجود على الطاولة<input type="checkbox" id="sSwap" ${ck('swap')}></label>
@@ -2396,7 +2431,7 @@ function showSettings(fromStart, first) {
 }
 function backCSS(k) { const h = document.documentElement, old = h.dataset.back; h.dataset.back = k; const v = getComputedStyle(h).getPropertyValue('--bk'); h.dataset.back = old; return v; }
 function readSettings() {
-  return { opp: +$('sOpp').value, speed: $('sSpeed').value, maxJ: +$('sMaxJ').value, addOthers: $('sAdd').checked, swap: $('sSwap').checked, reshuffle: $('sResh').checked, open: Math.min(300, Math.max(10, Math.round(+$('sOpen').value) || 71)), jokers: +$('sJk').value === 0 ? 0 : 4, jcount: $('sJc').value === '1', oRuns: +$('sRuns').value, oSets: +$('sSets').value, limit: Math.max(100, +$('sLimit').value || 680), sound: $('sSound').checked, vib: $('sVib').checked, lang: $('sLang').value };
+  return { opp: +$('sOpp').value, speed: $('sSpeed').value, maxJ: +$('sMaxJ').value, addOthers: $('sAdd').checked, swap: $('sSwap').checked, reshuffle: $('sResh').checked, open: Math.min(300, Math.max(10, Math.round(+$('sOpen').value) || 71)), jokers: +$('sJk').value === 0 ? 0 : 4, jcount: $('sJc').value === '1', oRuns: +$('sRuns').value, oSets: +$('sSets').value, turnTime: +$('sTime').value, limit: Math.max(100, +$('sLimit').value || 680), sound: $('sSound').checked, vib: $('sVib').checked, lang: $('sLang').value };
 }
 
 function showRules() {
@@ -2660,7 +2695,8 @@ async function netOpen(code, inbox) {
   NET.inbox = NET.topic + '/' + inbox;
   NET.status = 'connecting';
   NET.conns = brokers().map(b => mqtt(b, onWire, netUp));
-  NET.conns.forEach(c => c.sub(NET.inbox));
+  NET.all = NET.topic + '/all';
+  NET.conns.forEach(c => { c.sub(NET.inbox); c.sub(NET.all); });
   NET.timers.push(setTimeout(() => { if (NET.status === 'connecting') { NET.status = 'down'; netUi(); } }, 12000));
 }
 function netUp() {
@@ -2680,11 +2716,12 @@ function netSend(to, obj) {
   sendChain = sendChain.then(() => seal(obj)).then(u8 => NET.conns.forEach(c => c.pub(t, u8))).catch(() => {});
 }
 function onWire(topic, u8) {
-  if (topic !== NET.inbox) return;
+  if (topic !== NET.inbox && topic !== NET.all) return;
   recvChain = recvChain.then(() => unseal(u8)).then(msg => {
     if (!msg || !msg.m || NET.seen.has(msg.m)) return;
     NET.seen.set(msg.m, Date.now());
     if (NET.seen.size > 400) { const old = Date.now() - 120000; NET.seen.forEach((v, k) => { if (v < old) NET.seen.delete(k); }); }
+    if (topic === NET.all) return voteMsg(msg);
     if (NET.role === 'host') hostMsg(msg); else if (NET.role === 'client') clientMsg(msg);
   }).catch(() => {});
 }
@@ -2766,7 +2803,7 @@ function netNewGame() {
     names, humans: NET.seats.map(s => s.kind !== 'ai'),
     settings: gameRules()
   });
-  S.players.forEach((p, i) => { p.f = f[i]; p.nick = i === 0 ? NET.seats[0].nick : names[i]; if (NET.seats[i].kind === 'friend') p.cid = NET.seats[i].cid; });
+  S.players.forEach((p, i) => { p.f = f[i]; p.nick = i === 0 ? NET.seats[0].nick : names[i]; if (NET.seats[i].kind !== 'ai') p.cid = NET.seats[i].cid; });
   S.net = NET.code; S.gid = Date.now();
   NET.started = true; hostMeta(); hostLobbyAll();
   roundIntro();
@@ -2788,6 +2825,7 @@ function viewFor(k) {
   });
   v.stock = v.stock.map(() => 0);
   v.hostSeat = R(0);
+  v.turnLeft = S.deadline ? Math.max(0, S.deadline - Date.now()) : 0; delete v.deadline; delete v.tkey;
   v.current = R(S.current); v.dealer = R(S.dealer);
   if (v.winner !== undefined && v.winner !== null) v.winner = R(S.winner);
   if (v.redeal) v.redeal = { by: R(S.redeal.by), round: S.redeal.round };
@@ -2919,8 +2957,9 @@ async function clientState(v) {
   const keep = prev ? { uiOrder: prev.uiOrder, park: prev.park, openTurn: prev.openTurn } : {};
   if (fresh && $('modal').classList.contains('on') && !redealing) { $('modal').className = ''; modalCb = null; }
   S = v;
+  S.deadline = v.turnLeft ? Date.now() + v.turnLeft : null;
   if (v.redeal) { redealShow(); return; }
-  if (fresh) { await roundIntro(); return; }
+  if (fresh) { if (prev && v.round > prev.round) checkPassedRules(); await roundIntro(); return; }
   S.uiOrder = keep.uiOrder; S.park = keep.park; S.openTurn = keep.openTurn;
   // what happened since the last view
   const evs = v.log.filter(e => e.n > ((prev && prev.logN) || 0));
@@ -3044,10 +3083,222 @@ function showWait() {
 try {
   if (localStorage.getItem('rami.test')) window.__rami = {
     get S() { return S; }, NET, HX, act, AI, E, clone, onStock, onDisc, onDiscard, onOpen, closeModal, hostCreate, clientJoin, netNewGame, nextRound, myTurn, render, save,
-    setSel: v => { sel = new Set(v); }, get busy() { return busy; }, get dealing() { return dealing; }, get redealing() { return redealing; }, get qlen() { return NET.q.length + NET.hq.length; }
+    setSel: v => { sel = new Set(v); }, propose, castVote, signed, get props() { return NET.props; }, get toastText() { return $('toast').innerText; }, get busy() { return busy; }, get dealing() { return dealing; }, get redealing() { return redealing; }, get qlen() { return NET.q.length + NET.hq.length; }
   };
+  if (localStorage.getItem('rami.test')) window.__send = m => { m.m = rid(); const t = NET.all; sendChain = sendChain.then(() => seal(m)).then(u8 => NET.conns.forEach(c => c.pub(t, u8))); };
 } catch (e) {}
 
+/* ---------- changing a rule by vote (friends' table) ----------
+ * Anyone proposes; every connected player votes. Each vote is signed on its own phone
+ * (ECDSA P-256, key kept on the phone) and sent to everybody, not through the host, so
+ * no phone can fake or hide another's vote: every phone counts the signed votes itself.
+ * The change passes with more than half of the connected players (computers don't vote)
+ * and starts with the next طرح.
+ */
+const VOTE_MS = 30000, MIN_TURN = 15;
+const VOTE_KEYS = ['openingPoints', 'turnTime', 'openRuns', 'openSets', 'jokers', 'jokerCountsOpen'];
+NET.keys = {}; NET.props = {};
+let myKey = null;
+async function voteKey() {
+  if (myKey || !SUB()) return myKey;
+  try {
+    const st = JSON.parse(localStorage.getItem('rami.vkey') || 'null');
+    if (st) myKey = { pub: st.pub, priv: await crypto.subtle.importKey('jwk', st.priv, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']) };
+  } catch (e) { myKey = null; }
+  if (!myKey) {
+    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const pub = await crypto.subtle.exportKey('jwk', kp.publicKey), priv = await crypto.subtle.exportKey('jwk', kp.privateKey);
+    const pk = { kty: pub.kty, crv: pub.crv, x: pub.x, y: pub.y };
+    try { localStorage.setItem('rami.vkey', JSON.stringify({ pub: pk, priv })); } catch (e) {}
+    myKey = { pub: pk, priv: kp.privateKey };
+  }
+  return myKey;
+}
+const b64 = u8 => btoa(String.fromCharCode(...u8));
+const unb64 = s => Uint8Array.from(atob(s), ch => ch.charCodeAt(0));
+const voteBody = m => JSON.stringify([m.t, m.pid, m.f, m.t === 'prop' ? m.change : m.yes, m.ts]);
+async function signed(m) {
+  const k = await voteKey();
+  if (k) { m.pk = k.pub; m.sig = b64(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, k.priv, enc8.encode(voteBody(m))))); }
+  return m;
+}
+async function checkSig(m) {
+  if (!SUB()) return true;                       // no crypto here: votes are counted unsigned
+  if (!m.pk || !m.sig) return false;
+  const pin = NET.keys[m.f], pks = JSON.stringify(m.pk);
+  if (pin && pin !== pks) return false;          // a phone keeps the key it first showed
+  try {
+    const key = await crypto.subtle.importKey('jwk', m.pk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, unb64(m.sig), enc8.encode(voteBody(m)));
+    if (ok && !pin) NET.keys[m.f] = pks;
+    return ok;
+  } catch (e) { return false; }
+}
+// connected human players of this table, by their phone id (the same list on every phone)
+function voters() {
+  if (!S || !S.net) return [];
+  return S.players.filter((p, i) => p.cid && seatOnline(i) !== false).map(p => p.cid);
+}
+const nameOf = cid => { const p = S && S.players.find(x => x.cid === cid); return p ? p.name : '?'; };
+function changeText(ch) {
+  const k = Object.keys(ch)[0], v = ch[k];
+  const lab = { openingPoints: T('نقط الهبطة', 'نقاط النزول'), turnTime: T('وقت النوبة', 'وقت الدور'), openRuns: T('السويفي فالهبطة', 'السويفي في النزول'), openSets: T('التيرسي فالهبطة', 'التيرسي في النزول'), jokers: T('الجوكر فالكارطة', 'الجوكر في الأوراق'), jokerCountsOpen: T('الجوكر فنقط الهبطة', 'الجوكر في نقاط النزول') }[k];
+  const val = k === 'turnTime' ? (v ? v + ' ' + T('ثانية', 'ثانية') : T('بلا وقت', 'بدون وقت')) : k === 'jokers' ? (v ? T('4 جوكرات', '4 جوكر') : T('بلا جوكر', 'بدون جوكر')) : k === 'jokerCountsOpen' ? (v ? T('كيتحسب', 'يُحسب') : T('ما كيتحسبش', 'لا يُحسب')) : v;
+  return lab + ': ' + val;
+}
+function validChange(ch) {
+  if (!ch || typeof ch !== 'object') return false;
+  const ks = Object.keys(ch); if (ks.length !== 1 || !VOTE_KEYS.includes(ks[0])) return false;
+  const k = ks[0], v = ch[k];
+  if (k === 'openingPoints') return Number.isInteger(v) && v >= 10 && v <= 300;
+  if (k === 'turnTime') return v === 0 || (Number.isInteger(v) && v >= MIN_TURN && v <= 300);
+  if (k === 'openRuns' || k === 'openSets') return Number.isInteger(v) && v >= 0 && v <= 3;
+  if (k === 'jokers') return v === 0 || v === 4;
+  if (k === 'jokerCountsOpen') return typeof v === 'boolean';
+  return false;
+}
+function showPropose() {
+  const st = S.settings;
+  const opt = (k, list, fmt) => list.map(v => `<option value="${v}" ${st[k] == v ? 'selected' : ''}>${fmt ? fmt(v) : v}</option>`).join('');
+  modal(`<h2>${T('اقترح تبديل القانون', 'اقترح تغيير قاعدة')}</h2><p class="note">${T('الصحاب كيصوتو 30 ثانية. إلا وافقو كثر من النص، التبديل كيبدا فالطرح الجاي.', 'يصوت الأصدقاء 30 ثانية. إذا وافق أكثر من النصف، يبدأ التغيير في الطرح التالي.')}</p>
+    <label class="fld">${T('شنو بغيتي تبدل؟', 'ماذا تريد أن تغيّر؟')}<select id="pKey">${VOTE_KEYS.map(k => `<option value="${k}">${changeText({ [k]: st[k] }).split(':')[0]}</option>`).join('')}</select></label>
+    <label class="fld" data-k="openingPoints">${T('نقط الهبطة', 'نقاط النزول')}<input id="pv_openingPoints" type="number" min="10" max="300" value="${st.openingPoints}" inputmode="numeric"></label>
+    <label class="fld" data-k="turnTime">${T('وقت النوبة', 'وقت الدور')}<select id="pv_turnTime">${opt('turnTime', [0, 20, 30, 45, 60, 90, 120], v => v ? v + ' ' + T('ثانية', 'ثانية') : T('بلا وقت', 'بدون وقت'))}</select></label>
+    <label class="fld" data-k="openRuns">${T('شحال من سويفي', 'عدد السويفي')}<select id="pv_openRuns">${opt('openRuns', [0, 1, 2, 3])}</select></label>
+    <label class="fld" data-k="openSets">${T('شحال من تيرسي', 'عدد التيرسي')}<select id="pv_openSets">${opt('openSets', [0, 1, 2, 3])}</select></label>
+    <label class="fld" data-k="jokers">${T('الجوكر فالكارطة', 'الجوكر في الأوراق')}<select id="pv_jokers">${opt('jokers', [4, 0], v => v ? T('4 جوكرات', '4 جوكر') : T('بلا جوكر', 'بدون جوكر'))}</select></label>
+    <label class="fld" data-k="jokerCountsOpen">${T('الجوكر فنقط الهبطة', 'الجوكر في نقاط النزول')}<select id="pv_jokerCountsOpen">${opt('jokerCountsOpen', [false, true], v => v ? T('كيتحسب', 'يُحسب') : T('ما كيتحسبش', 'لا يُحسب'))}</select></label>
+    <div class="row"><button class="btn" data-x="go">${T('اقترح', 'اقترح')}</button><button class="btn alt" data-x="">${T('رجوع', 'رجوع')}</button></div>`, x => {
+    if (x !== 'go') return;
+    const k = $('pKey').value, raw = $('pv_' + k).value;
+    const v = k === 'jokerCountsOpen' ? raw === 'true' : Math.round(+raw);
+    propose({ [k]: v });
+  }, true);
+  const sync = () => { const k = $('pKey').value; document.querySelectorAll('#box .fld[data-k]').forEach(l => { l.style.display = l.dataset.k === k ? '' : 'none'; }); };
+  $('pKey').addEventListener('change', sync); sync();
+}
+async function propose(change) {
+  if (!validChange(change)) { toast(T('هاد الاقتراح ما كيجوزش', 'هذا الاقتراح غير مقبول'), true); return; }
+  if (Object.values(NET.props).some(p => !p.done)) { toast(T('كاين اقتراح آخر دابا', 'يوجد اقتراح آخر الآن'), true); return; }
+  const m = await signed({ t: 'prop', pid: rid(), f: NET.cid, change, ts: Date.now() });
+  voteMsg(Object.assign({}, m), true);
+  netSend('all', m);
+  const v = await signed({ t: 'vote', pid: m.pid, f: NET.cid, yes: true, ts: Date.now() });
+  voteMsg(Object.assign({}, v), true); netSend('all', v);
+}
+async function castVote(pid, yes) {
+  const p = NET.props[pid]; if (!p || p.done || p.mine !== undefined) return;
+  p.mine = yes;
+  const v = await signed({ t: 'vote', pid, f: NET.cid, yes, ts: Date.now() });
+  voteMsg(Object.assign({}, v), true); netSend('all', v);
+  renderVote();
+}
+async function voteMsg(m, local) {
+  if (!S || !S.net || (m.t !== 'prop' && m.t !== 'vote')) return;
+  if (!(await checkSig(m))) return;
+  if (m.t === 'prop') {
+    if (NET.props[m.pid] || !validChange(m.change) || Object.values(NET.props).some(p => !p.done)) return;
+    const vs = voters(); if (!vs.includes(m.f)) return;
+    const p = NET.props[m.pid] = { pid: m.pid, from: m.f, change: m.change, voters: vs, votes: {}, end: Date.now() + VOTE_MS, done: false };
+    if (m.f === NET.cid) p.mine = true;
+    for (const v of (NET.early || []).filter(v => v.pid === m.pid)) p.votes[v.f] = !!v.yes;
+    NET.early = (NET.early || []).filter(v => v.pid !== m.pid);
+    setTimeout(() => closeVote(m.pid), VOTE_MS + 300);
+    renderVote(); if (!local) { snd('tick'); buzz(15); }
+  } else {
+    const p = NET.props[m.pid];
+    if (!p) { (NET.early = NET.early || []).push(m); return; }   // the vote came before the proposal
+    if (p.done || !p.voters.includes(m.f) || p.votes[m.f] !== undefined) return;
+    p.votes[m.f] = !!m.yes;
+    renderVote();
+  }
+}
+function tally(p) { const yes = p.voters.filter(c => p.votes[c] === true).length; return { yes, no: p.voters.filter(c => p.votes[c] === false).length, n: p.voters.length, pass: yes * 2 > p.voters.length }; }
+function closeVote(pid) {
+  const p = NET.props[pid]; if (!p || p.done) return;
+  p.done = true; const t = tally(p);
+  toast((t.pass ? T('تقبل: ', 'قُبل: ') : T('ما تقبلش: ', 'رُفض: ')) + changeText(p.change) + ` (${t.yes}/${t.n})`, true);
+  if (t.pass) {
+    NET.passed = Object.assign(NET.passed || {}, p.change);
+    if (NET.role === 'host' && S) { S.pendingRules = Object.assign(S.pendingRules || {}, p.change); save(); }
+  }
+  renderVote();
+  setTimeout(() => { if (NET.props[pid] && NET.props[pid].done) { delete NET.props[pid]; renderVote(); } }, 6000);
+}
+// a passed change starts with the next طرح (the host applies it; every phone checks it)
+function applyPassedRules() {
+  if (!S || !S.pendingRules) return;
+  Object.assign(S.settings, S.pendingRules); S.pendingRules = null;
+}
+function checkPassedRules() {
+  if (!NET.passed || !S) return;
+  const bad = Object.keys(NET.passed).filter(k => S.settings[k] !== NET.passed[k]);
+  if (bad.length) say(`<span class="err">${T('مول الطابلة ما طبقش القانون اللي تقبل: ', 'صاحب الطاولة لم يطبق القاعدة المقبولة: ')}${esc(changeText({ [bad[0]]: NET.passed[bad[0]] }))}</span>`);
+  else toast(T('القانون الجديد بدا', 'بدأت القاعدة الجديدة'), true);
+  NET.passed = null;
+}
+function renderVote() {
+  let el = $('vote');
+  if (!el) { el = document.createElement('div'); el.id = 'vote'; document.body.appendChild(el); el.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) castVote(b.dataset.pid, b.dataset.v === '1'); }); }
+  const p = Object.values(NET.props)[0];
+  if (!p) { el.className = ''; el.innerHTML = ''; return; }
+  const t = tally(p), left = Math.max(0, Math.ceil((p.end - Date.now()) / 1000));
+  el.className = 'on';
+  el.innerHTML = `<div class="vt"><b>${esc(nameOf(p.from))}</b> ${T('كيقترح', 'يقترح')}: ${esc(changeText(p.change))}</div>
+    <div class="vs">${T('موافقين', 'موافقون')} ${t.yes}/${t.n}${p.done ? '' : ' · ' + left + 's'}</div>
+    ${p.done || p.mine !== undefined ? `<div class="vs">${p.done ? (t.pass ? T('تقبل، كيبدا فالطرح الجاي', 'قُبل، يبدأ في الطرح التالي') : T('ما تقبلش', 'رُفض')) : (p.mine ? T('صوتي: موافق', 'صوتك: موافق') : T('صوتي: ما موافقش', 'صوتك: غير موافق'))}</div>` :
+    `<div class="row"><button class="btn" data-v="1" data-pid="${p.pid}">${T('موافق', 'موافق')}</button><button class="btn alt" data-v="0" data-pid="${p.pid}">${T('ما موافقش', 'غير موافق')}</button></div>`}`;
+}
+setInterval(() => { if (Object.keys(NET.props).length) renderVote(); }, 1000);
+
+/* ---------- turn clock (optional, chosen in the rules) ---------- */
+// the host (or this phone alone) keeps the time; a friend's phone only shows it
+function armTimer() {
+  if (!S || NET.role === 'client') return;
+  const tt = +(S.settings && S.settings.turnTime) || 0, live = S.phase === 'draw' || S.phase === 'play';
+  const key = S.round + ':' + (S.redeals || 0) + ':' + S.turns + ':' + S.current;
+  if (!tt || !live || !S.players[S.current] || !S.players[S.current].human) { S.deadline = null; S.tkey = key; return; }
+  if (S.tkey !== key || !S.deadline) { S.tkey = key; S.deadline = Date.now() + tt * 1000; }
+}
+function showTimer() {
+  const el = $('tmr'), tt = S && +(S.settings && S.settings.turnTime) || 0;
+  if (!S || !tt || !S.deadline || !(S.phase === 'draw' || S.phase === 'play') || $('modal').classList.contains('on')) { el.className = ''; return; }
+  const left = Math.max(0, S.deadline - Date.now()), sec = Math.ceil(left / 1000);
+  el.className = 'on' + (sec <= 10 ? ' low' : '');
+  el.style.setProperty('--p', (left / (tt * 1000)).toFixed(3));
+  el.style.setProperty('--tc', sec <= 10 ? '#e74c3c' : '#f2c14e');
+  const txt = (S.current === 0 ? T('نوبتك', 'دورك') : esc(S.players[S.current].name)) + ' · <b>' + sec + '</b>';
+  if (el.dataset.t !== txt) { el.dataset.t = txt; el.innerHTML = '<i></i><span>' + txt + '</span>'; }
+}
+let timingOut = false;
+setInterval(() => {
+  showTimer();
+  if (!S || !S.deadline || NET.role === 'client' || timingOut) return;
+  if (!(S.phase === 'draw' || S.phase === 'play') || Date.now() < S.deadline) return;
+  if (busy || dealing || redealing || hostBusy) return;
+  const i = S.current;
+  if (i === 0 && $('modal').classList.contains('on')) return;
+  if (i === 0 || (NET.role === 'host' && S.players[i].human)) timeUp(i);
+}, 250);
+async function timeUp(i) {
+  timingOut = true; busy = true; S.deadline = null;
+  if (i === 0) { if (drag) killDrag(); sel.clear(); staged = []; }
+  const from = i === 0 ? smallRect($('hand')) : smallRect(oppEl(i)), fs = rectOf(stockEl());
+  const r = E.autoTimeout(S);
+  try {
+    if (r.ok) {
+      say(i === 0 ? T('سالا الوقت ديالك.', 'انتهى وقتك.') : who(i) + T('سالا ليه الوقت.', 'انتهى وقته.'));
+      lastNew = null; render(); snd('card');
+      if (r.drawn && !r.redeal && !r.ended) await fly(i === 0 ? cardHTML(r.drawn) : BACK, fs, from, 220);
+      if (r.card) { const el = discEl(); await fly(r.won && !r.card.j ? DOWN : cardHTML(r.card), from, rectOf(el), 260, el); }
+    }
+  } finally { busy = false; timingOut = false; }
+  if (S.redeal) { save(); return redealShow(); }
+  save(); render();
+  if (S.phase === 'roundEnd' || S.phase === 'gameOver') return afterRound();
+  if (S.current === 0 && S.phase === 'draw') { snd('tick'); buzz(15); }
+  kick();
+}
 /* ---------- boot ---------- */
 function start(data) {
   try { const p0 = JSON.parse(localStorage.getItem('rami.prefs') || 'null'); if (p0 && p0.cardSize) prefs.cardSize = p0.cardSize; } catch (e) {}
@@ -3062,7 +3313,7 @@ function start(data) {
   if (hostRes && hostRes.code) {
     let ns = null; try { ns = JSON.parse(localStorage.getItem('rami.netstate') || 'null'); } catch (e) {}
     if (ns && ns.net === hostRes.code && ns.phase && ns.phase !== 'gameOver') {
-      S = ns; hostRes.seats.forEach(s => { s.on = false; s.last = Date.now(); });
+      S = ns; S.deadline = null; S.tkey = null; armTimer(); hostRes.seats.forEach(s => { s.on = false; s.last = Date.now(); });
       hostCreate(0, hostRes); render();
       if (S.redeal) return redealShow();
       if (S.phase === 'roundEnd') afterRound(); else kick();
@@ -3072,7 +3323,7 @@ function start(data) {
   }
   if (joinRes && joinRes.code) { clientJoin(joinRes.code, true); showWait(); return; }
   if (saved && saved.phase) {
-    S = saved;
+    S = saved; S.deadline = null; S.tkey = null; armTimer();
     if (S.park && S.park.length && S.uiOrder) S.uiOrder = S.uiOrder.filter(id => !S.park.includes(id)).concat(S.park.filter(id => S.uiOrder.includes(id)));   // older saves kept parked jokers mid-order
     render();
     if (S.redeal) return redealShow();
