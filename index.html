@@ -1702,7 +1702,7 @@ function renderHand(dealt) {
     findGroups(cards).forEach(([a, b]) => {
       while (i < a) { html += solo(cards[i], i); i++; }
       const g = cards.slice(a, b + 1), m = E.analyzeMeld(g, S.settings);
-      gsum += S.settings.jokerCountsOpen ? E.meldValue(m) : E.meldPoints(m); gn++;
+      gsum += E.meldValue(m); gn++;   // a joker counts at the value of the card it stands for
       html += `<div class="hg">${g.map(one).join('')}<button class="hl" data-g="${g.map(c => c.id).join(',')}">${m.type === 'run' ? 'سويفي' : 'تيرسي'} ${E.meldPoints(m)}</button></div>`;
       i = b + 1;
     });
