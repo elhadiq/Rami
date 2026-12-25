@@ -1481,13 +1481,14 @@ const LEVELS = { easy: 'سهل', medium: 'متوسط', hard: 'صعب' };
 function askPlayers(first) {
   const lv = prefs.level || 'medium';
   modal(`<h2>${first ? 'مرحبا بك في الرامي' : 'لعبة جديدة'}</h2>
+    ${savedGame() ? `<div class="row"><button class="btn big pri" data-x="resume">${resumeLabel(savedGame())}</button></div>` : ''}
     <p>مستوى الحاسوب</p>
     <div class="row lv">${Object.keys(LEVELS).map(k => `<button class="btn ${k === lv ? '' : 'alt'}" data-lv="${k}">${LEVELS[k]}</button>`).join('')}</div>
     <p>كم لاعبا على الطاولة؟</p>
     <div class="row"><button class="btn big" data-x="2">لاعبان<br><small>أنت والحاسوب</small></button><button class="btn big" data-x="4">أربعة<br><small>أنت و3 لاعبين</small></button></div>
     <div class="row"><button class="btn alt" data-x="3">ثلاثة لاعبين</button><button class="btn alt" data-x="rules">${T('بدّل القوانين', 'غيّر القواعد')}</button><button class="btn alt" data-x="friends">${T('لعب مع الصحاب', 'العب مع الأصدقاء')}</button>${first ? '' : '<button class="btn alt" data-x="">إلغاء</button>'}</div>
     <p class="note">${esc(rulesLine())}</p>`,
-    x => { if (x === 'rules') return showSettings(true, first); if (x === 'friends') return showFriends(); if (!x) return; prefs.opp = +x - 1; save(); newGame(); });
+    x => { if (x === 'resume') return resumeSaved() || askPlayers(first); if (x === 'rules') return showSettings(true, first); if (x === 'friends') return showFriends(); if (!x) return; prefs.opp = +x - 1; save(); newGame(); });
 }
 // the rules chosen in the settings (the classic ones unless changed)
 const CLASSIC = { maxJ: 1, addOthers: true, swap: true, reshuffle: true, open: 71, limit: 680, jokers: 4, jcount: false, oRuns: 1, oSets: 1, turnTime: 0 };
@@ -2422,13 +2423,15 @@ function showMenu() {
     <button class="btn" data-x="settings">الإعدادات</button>
     <button class="btn" data-x="scores">جدول النقاط</button>
     <button class="btn" data-x="stats">${T('الإحصائيات والشارات', 'الإحصائيات والشارات')}</button>
+    ${!NET.role && savedGame() ? `<button class="btn pri" data-x="resume">${resumeLabel(savedGame())}</button>` : ''}
     ${NET.role ? '' : `<button class="btn" data-x="friends">${T('لعب مع الصحاب', 'العب مع الأصدقاء')}</button>`}
     ${NET.role === 'client' ? '' : '<button class="btn alt" data-x="new">لعبة جديدة</button>'}
     ${NET.role && S && S.net && S.players.filter(p => p.cid).length > 1 ? `<button class="btn" data-x="propose">${T('اقترح تبديل القانون', 'اقترح تغيير قاعدة')}</button>` : ''}
+    ${NET.role && playing() ? `<button class="btn" data-x="pause">${T('حبس اللعبة ونكملوها من بعد', 'أوقف اللعبة لنكملها لاحقا')}</button>` : ''}
     ${NET.role ? `<button class="btn alt" data-x="leave">${NET.role === 'host' ? T('سدّ الطابلة ورجع تلعب بوحدك', 'أغلق الطاولة والعب وحدك') : T('خرج من الطابلة', 'اخرج من الطاولة')}</button>` : ''}
     <button class="btn alt" data-x="">رجوع</button></div>`, x => {
     if (x === 'rules') showRules(); else if (x === 'settings') showSettings(); else if (x === 'scores') showScores(); else if (x === 'stats') showStats();
-    else if (x === 'friends') showFriends(); else if (x === 'leave') netLeave(); else if (x === 'propose') showPropose();
+    else if (x === 'friends') showFriends(); else if (x === 'leave') netLeave(); else if (x === 'pause') netPause(); else if (x === 'resume') resumeSaved(); else if (x === 'propose') showPropose();
     else if (x === 'new') { if (NET.role === 'host') netNewGame(); else askPlayers(); }
   });
 }
@@ -2869,6 +2872,7 @@ function hostCreate(n, resume) {
   NET.role = 'host'; NET.cid = myCid();
   if (resume) { NET.seats = resume.seats; NET.started = true; NET.code = resume.code; }
   else {
+    dropSaved();   // one saved friends' game at a time
     NET.started = false;
     NET.seats = Array.from({ length: n }, (_, i) => i === 0 ? { kind: 'me', nick: nickOf(), cid: NET.cid } : { kind: 'ai' });
   }
@@ -3050,6 +3054,7 @@ async function hostApply(i, a) {
 
 /* ---------- friend (client) ---------- */
 function clientJoin(code, resume) {
+  if (!resume) dropSaved();
   NET.role = 'client'; NET.cid = myCid(); NET.seq = resume ? 0 : 0; NET.started = false; NET.hostLast = Date.now();
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   try { localStorage.setItem('rami.join', JSON.stringify({ code })); } catch (e) {}
@@ -3085,7 +3090,12 @@ function clientMsg(msg) {
   }
   else if (msg.t === 'rtc' && msg.kind === 'answer') { const pc = NET.pc.h; if (pc && pc.signalingState === 'have-local-offer') pc.setRemoteDescription({ type: 'answer', sdp: String(msg.sdp) }).catch(() => rtcDrop('h')); }
   else if (msg.t === 'err') { clientDone(); say(msg.e, true); render(); }
-  else if (msg.t === 'end') { netClose(); localStorage.removeItem('rami.join'); modal(`<h2>${T('مول الطابلة سدّها', 'صاحب الطاولة أغلقها')}</h2><div class="row"><button class="btn" data-x="">${T('واخا', 'حسنا')}</button></div>`, () => backToSolo(), true); }
+  else if (msg.t === 'pause') {
+    try { localStorage.setItem('rami.saved', JSON.stringify({ role: 'client', code: NET.code, at: Date.now(), names: S ? S.players.map(p => p.name) : [], seat: NET.seat })); } catch (e) {}
+    netClose(); localStorage.removeItem('rami.join');
+    modal(`<h2>${T('اللعبة تحبسات', 'توقفت اللعبة')}</h2><p>${T('مول الطابلة حبس اللعبة. راها محفوظة، وتقدرو تكملوها من بعد من «كمّل اللعبة مع الصحاب».', 'أوقف صاحب الطاولة اللعبة. هي محفوظة، ويمكنكم إكمالها لاحقا من «أكمل اللعبة مع الأصدقاء».')}</p><div class="row"><button class="btn" data-x="">${T('واخا', 'حسنا')}</button></div>`, () => backToSolo());
+  }
+  else if (msg.t === 'end') { dropSaved(); netClose(); localStorage.removeItem('rami.join'); modal(`<h2>${T('مول الطابلة سدّها', 'صاحب الطاولة أغلقها')}</h2><div class="row"><button class="btn" data-x="">${T('واخا', 'حسنا')}</button></div>`, () => backToSolo(), true); }
 }
 let clientBusy = false;
 async function clientRun() {
@@ -3104,7 +3114,8 @@ function clientDone() { if (NET.wait) { NET.wait = false; busy = false; clearTim
 async function clientState(v) {
   const prev = S && S.net === v.net ? S : null;
   clientDone();
-  NET.started = true;
+  NET.started = true; NET.resuming = false;
+  if (v.phase === 'gameOver') dropSaved();
   const fresh = !prev || prev.round !== v.round || (prev.redeals || 0) !== (v.redeals || 0) || prev.gid !== v.gid ||
     ((prev.phase === 'roundEnd' || prev.phase === 'gameOver') && (v.phase === 'draw' || v.phase === 'play'));
   const keep = prev ? { uiOrder: prev.uiOrder, park: prev.park, openTurn: prev.openTurn } : {};
@@ -3162,7 +3173,37 @@ function backToSolo() {
   if (S && S.phase) { render(); if (S.phase === 'roundEnd' || S.phase === 'gameOver') afterRound(); else kick(); }
   else askPlayers(true);
 }
+const savedGame = () => {
+  let g = null; try { g = JSON.parse(localStorage.getItem('rami.saved') || 'null'); } catch (e) {}
+  if (!g || !g.code) return null;
+  if (g.role === 'host') { let ns = null; try { ns = JSON.parse(localStorage.getItem('rami.netstate') || 'null'); } catch (e) {} if (!ns || ns.net !== g.code || !ns.phase || ns.phase === 'gameOver') return null; g.names = ns.players.map(p => p.name); }
+  return g;
+};
+const dropSaved = () => { try { localStorage.removeItem('rami.saved'); } catch (e) {} };
+const playing = () => NET.started && S && S.net && S.phase && S.phase !== 'gameOver';
+// put the game aside: the table is saved on every phone, and anyone can open it again later with «كمّل»
+function netPause() {
+  if (NET.role === 'host' && playing()) {
+    save();
+    try { localStorage.setItem('rami.saved', JSON.stringify({ role: 'host', code: NET.code, seats: NET.seats.map(s => ({ kind: s.kind, nick: s.nick, cid: s.cid })), at: Date.now() })); } catch (e) {}
+    NET.seats.forEach(s => { if (s.kind === 'friend') netSend(s.cid, { t: 'pause' }); });
+  } else if (NET.role === 'client' && playing()) {
+    try { localStorage.setItem('rami.saved', JSON.stringify({ role: 'client', code: NET.code, at: Date.now(), names: S.players.map(p => p.name), seat: NET.seat })); } catch (e) {}
+    netSend('h', { t: 'bye' });
+  } else return netLeave();
+  setTimeout(backToSolo, 300);
+}
+function resumeSaved() {
+  const g = savedGame(); if (!g) return false;
+  dropSaved();
+  if (g.role === 'host') {
+    try { localStorage.setItem('rami.host', JSON.stringify({ code: g.code, seats: g.seats })); } catch (e) {}
+    return resumeHost({ code: g.code, seats: g.seats });
+  }
+  NET.resuming = true; clientJoin(g.code, true); showWait(); return true;
+}
 function netLeave() {
+  if (NET.role === 'host') dropSaved();
   if (NET.role === 'host') NET.seats.forEach(s => { if (s.kind === 'friend') netSend(s.cid, { t: 'end' }); });
   else if (NET.role === 'client') netSend('h', { t: 'bye' });
   setTimeout(backToSolo, 300);
@@ -3228,7 +3269,7 @@ function shareCode() {
 }
 function showWait() {
   const L0 = NET.lobby;
-  modal(`<div class="lobby"><h2>${T('تسنّى حتى يبدا مول الطابلة', 'انتظر حتى يبدأ صاحب الطاولة')}</h2><div class="code" dir="ltr">${NET.code}</div>${netLine()}
+  modal(`<div class="lobby"><h2>${NET.resuming ? T('تسنّى مول الطابلة يرجع للعبة', 'انتظر عودة صاحب الطاولة إلى اللعبة') : T('تسنّى حتى يبدا مول الطابلة', 'انتظر حتى يبدأ صاحب الطاولة')}</h2><div class="code" dir="ltr">${NET.code}</div>${netLine()}
     ${L0 ? seatList(L0.seats, NET.seat) : `<p>${T('كنقلّب على الطابلة…', 'أبحث عن الطاولة…')}</p>`}
     <div class="row"><button class="btn alt" data-x="leave">${T('خرج', 'اخرج')}</button></div></div>`, x => { if (x === 'leave') netLeave(); else showWait(); }, true);
 }
@@ -3236,7 +3277,7 @@ function showWait() {
 try {
   if (localStorage.getItem('rami.test')) window.__rami = {
     get S() { return S; }, NET, HX, act, AI, E, clone, onStock, onDisc, onDiscard, onOpen, onCard, onMeld, onTableMeld, closeModal, hostCreate, clientJoin, netNewGame, nextRound, myTurn, render, save,
-    setSel: v => { sel = new Set(v); }, get sel() { return sel; }, get staged() { return staged; }, propose, castVote, signed, get props() { return NET.props; }, get toastText() { return $('toast').innerText; }, get busy() { return busy; }, get dealing() { return dealing; }, get redealing() { return redealing; }, get qlen() { return NET.q.length + NET.hq.length; }
+    netPause, resumeSaved, savedGame, netLeave,    setSel: v => { sel = new Set(v); }, get sel() { return sel; }, get staged() { return staged; }, propose, castVote, signed, get props() { return NET.props; }, get toastText() { return $('toast').innerText; }, get busy() { return busy; }, get dealing() { return dealing; }, get redealing() { return redealing; }, get qlen() { return NET.q.length + NET.hq.length; }
   };
   if (localStorage.getItem('rami.test')) window.__send = m => { m.m = rid(); const t = NET.all; sendChain = sendChain.then(() => seal(m)).then(u8 => NET.conns.forEach(c => c.pub(t, u8))); };
 } catch (e) {}
@@ -3452,6 +3493,18 @@ async function timeUp(i) {
   if (S.current === 0 && S.phase === 'draw') { snd('tick'); buzz(15); }
   kick();
 }
+// open again a friends' table this phone was holding (after the app closed, or with «كمّل»)
+function resumeHost(hostRes) {
+  let ns = null; try { ns = JSON.parse(localStorage.getItem('rami.netstate') || 'null'); } catch (e) {}
+  if (!(ns && ns.net === hostRes.code && ns.phase && ns.phase !== 'gameOver')) return false;
+  closeModal('');
+  S = ns; S.deadline = null; S.tkey = null; armTimer(); hostRes.seats.forEach(s => { s.on = false; s.last = Date.now(); });
+  hostCreate(0, hostRes); render();
+  if (S.redeal) redealShow();
+  else if (S.phase === 'roundEnd') afterRound(); else kick();
+  return true;
+}
+const resumeLabel = g => T('كمّل اللعبة مع الصحاب', 'أكمل اللعبة مع الأصدقاء') + `<br><small>${esc((g.names || []).join('، '))}</small>`;
 /* ---------- boot ---------- */
 function start(data) {
   try { const p0 = JSON.parse(localStorage.getItem('rami.prefs') || 'null'); if (p0 && p0.cardSize) prefs.cardSize = p0.cardSize; } catch (e) {}
@@ -3464,17 +3517,10 @@ function start(data) {
   let hostRes = null, joinRes = null;
   try { hostRes = JSON.parse(localStorage.getItem('rami.host') || 'null'); joinRes = JSON.parse(localStorage.getItem('rami.join') || 'null'); } catch (e) {}
   if (hostRes && hostRes.code) {
-    let ns = null; try { ns = JSON.parse(localStorage.getItem('rami.netstate') || 'null'); } catch (e) {}
-    if (ns && ns.net === hostRes.code && ns.phase && ns.phase !== 'gameOver') {
-      S = ns; S.deadline = null; S.tkey = null; armTimer(); hostRes.seats.forEach(s => { s.on = false; s.last = Date.now(); });
-      hostCreate(0, hostRes); render();
-      if (S.redeal) return redealShow();
-      if (S.phase === 'roundEnd') afterRound(); else kick();
-      return;
-    }
+    if (resumeHost(hostRes)) return;
     try { localStorage.removeItem('rami.host'); } catch (e) {}
   }
-  if (joinRes && joinRes.code) { clientJoin(joinRes.code, true); showWait(); return; }
+  if (joinRes && joinRes.code) { NET.resuming = true; clientJoin(joinRes.code, true); showWait(); return; }
   if (saved && saved.phase) {
     S = saved; S.deadline = null; S.tkey = null; armTimer();
     if (S.park && S.park.length && S.uiOrder) S.uiOrder = S.uiOrder.filter(id => !S.park.includes(id)).concat(S.park.filter(id => S.uiOrder.includes(id)));   // older saves kept parked jokers mid-order

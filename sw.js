@@ -1,6 +1,6 @@
 // الرامي offline: the game (with its card pictures and font inside the page) and its icons are kept on the phone.
 // Once loaded, only the small game messages use the network.
-const CACHE = 'rami-1162f727b4';
+const CACHE = 'rami-00ad17fe33';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('rami-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
