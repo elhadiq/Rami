@@ -13,3 +13,5 @@
 
 رسوم الكارطة من SVG-cards ديال David Bellot، تحت الرخصة LGPL 2.1:
 http://svg-cards.sourceforge.net
+
+الخط Cairo (The Cairo Project Authors) داخل فالصفحة، تحت الرخصة SIL Open Font License 1.1: [OFL-Cairo.txt](OFL-Cairo.txt)
