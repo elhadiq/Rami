@@ -119,7 +119,9 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
 .btn.pri{background:var(--gold);color:#2c2000}
 .btn.go{background:var(--ok);color:#06301c}
 .btn.red{background:var(--red);color:#fff}
-.btn:disabled{opacity:.33}
+.btn:disabled,.btn[data-off]{opacity:.33}
+.btn{transition:transform .08s,filter .08s}.btn:not([data-off]):not(:disabled):active{transform:scale(.94);filter:brightness(1.35)}
+.btn.nope{animation:nope .28s}@keyframes nope{0%,100%{translate:0}25%{translate:-4px 0}75%{translate:4px 0}}
 .btn:focus-visible,.ib:focus-visible,.pile:focus-visible{outline:3px solid #fff;outline-offset:2px}
 /* cards */
 .card{--w:var(--cw);width:var(--w);height:calc(var(--w)*1.42);border-radius:calc(var(--w)*.12);background:var(--card);color:#161616;position:relative;flex:none;box-shadow:0 1px 3px #0007;border:1px solid #d9d2c0;direction:ltr;font-family:Georgia,"Times New Roman",serif;transition:transform .14s,box-shadow .14s,opacity .14s}
@@ -1664,15 +1666,17 @@ function stagedMelds() {
 }
 function renderStage() {
   const st = $('stage');
-  if (!staged.length) { st.className = ''; st.innerHTML = ''; return; }
+  if (!staged.length) { st.className = ''; st.innerHTML = ''; stageHTML = ''; return; }
   const info = E.openingInfo(stagedMelds(), S.settings);
   info.valid = info.valid && info.points >= E.openingRequired(S);
   st.className = 'on';
   const cnt = (n, need, w) => need === 0 ? '' : ` · ${w} ${need > 1 ? n + '/' + need : (n >= need ? '✓' : '✗')}`;
-  st.innerHTML = L(`<div class="top"><span>النقاط ${info.points} / ${E.openingRequired(S)}${cnt(info.runs, info.needRuns, 'سويفي')}${cnt(info.sets, info.needSets, 'تيرسي')}</span>
-    <button class="btn pri" id="bOpen" ${info.valid ? '' : 'disabled'}>افتح</button><button class="btn" id="bCancel">إلغاء</button></div>
+  const html = L(`<div class="top"><span>النقاط ${info.points} / ${E.openingRequired(S)}${cnt(info.runs, info.needRuns, 'سويفي')}${cnt(info.sets, info.needSets, 'تيرسي')}</span>
+    <button class="btn pri" id="bOpen" ${info.valid ? '' : OFF}>افتح</button><button class="btn" id="bCancel">إلغاء</button></div>
     <div class="melds">${stagedMelds().map((m, i) => `<div class="meld" data-s="${i}">${m.slots.map(s => cardHTML(s.c, 'tb', '', jokerRep(m, s))).join('')}</div>`).join('')}</div>`);
+  if (html !== stageHTML) { stageHTML = html; st.innerHTML = html; }
 }
+let stageHTML = '';
 function selInfo() {
   if (sel.size < 3) return null;
   const h = me().hand;
@@ -1720,20 +1724,24 @@ function renderHand(dealt) {
   if (hs.innerHTML !== ht) hs.innerHTML = ht;
   fitHand();
 }
+const OFF = 'aria-disabled="true" data-off="1"';
+let actsHTML = '';
 function renderActs() {
   const a = $('acts');
   if (!S || S.phase === 'roundEnd' || S.phase === 'gameOver') {
     a.className = 'one';
-    a.innerHTML = L(`<button class="btn pri" id="bNext">${S && S.phase === 'gameOver' ? 'النتيجة' : 'الطرح التالي'}</button>`); return;
+    setActs(a, L(`<button class="btn pri" id="bNext">${S && S.phase === 'gameOver' ? 'النتيجة' : 'الطرح التالي'}</button>`)); return;
   }
   a.className = '';
   const play = myTurn() && S.phase === 'play';
   const opened = me().opened;
   const canRet = play && S.mustUse !== null && !S.acted && !staged.length && me().hand.some(c => c.id === S.mustUse);
-  a.innerHTML = L(`<button class="btn pri" id="bMeld" ${play && !S.dealerStart && sel.size >= 3 ? '' : 'disabled'}>${opened ? 'نزّل' : 'حضّر'}</button>
-    <button class="btn red" id="bDisc" ${play && sel.size === 1 && !staged.length ? '' : 'disabled'}>ارمِ</button>
-    ${canRet ? '<button class="btn" id="bRet">ردّ ورقة القاع</button>' : `<button class="btn" id="bClr" ${sel.size ? '' : 'disabled'}>إلغاء الاختيار</button>`}`);
+  setActs(a, L(`<button class="btn pri" id="bMeld" ${play && !S.dealerStart && sel.size >= 3 ? '' : OFF}>${opened ? 'نزّل' : 'حضّر'}</button>
+    <button class="btn red" id="bDisc" ${play && sel.size === 1 && !staged.length ? '' : OFF}>ارمِ</button>
+    ${canRet ? '<button class="btn" id="bRet">ردّ ورقة القاع</button>' : `<button class="btn" id="bClr" ${sel.size ? '' : OFF}>إلغاء الاختيار</button>`}`));
 }
+// rewrite the buttons only when they change: a button replaced under the finger loses the tap and its pressed look
+function setActs(a, html) { if (html !== actsHTML || !a.firstChild) { actsHTML = html; a.innerHTML = html; } }
 
 const SIZES = { small: 1.05, medium: 1.25, large: 1.45 };
 const HAND_STEPS = ['small', 'medium', 'large'], TABLE_STEPS = [.6, .8, 1, 1.25, 1.5, 1.8];
@@ -2597,7 +2605,9 @@ document.addEventListener('click', e => {
   if (t.closest('#bSound')) { prefs.sound = !prefs.sound; save(); render(); snd('tick'); return; }
   if (t.closest('#pStock')) return onStock();
   if (t.closest('#pDisc')) return onDisc();
-  const b = t.closest('button');
+  let b = t.closest('button');
+  if (!b && !t.closest('.card,.hl,.meld,.opp,#modal.on #box,input,select,a') && downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 10 && Date.now() - downAt.t < 800) b = nearBtn(e.clientX, e.clientY);
+  if (b && b.dataset.off) { b.classList.remove('nope'); void b.offsetWidth; b.classList.add('nope'); buzz(15); return; }
   if (b) {
     switch (b.id) {
       case 'bMeld': return onMeld();
@@ -2614,6 +2624,18 @@ document.addEventListener('click', e => {
   const tm = t.closest('.tbl .meld'); if (tm) return onTableMeld(+tm.dataset.m);
 });
 
+// small buttons on a phone: a tap that lands a few pixels outside one still counts for the nearest
+let downAt = null;
+document.addEventListener('pointerdown', e => { downAt = { x: e.clientX, y: e.clientY, t: Date.now() }; }, { capture: true, passive: true });
+function nearBtn(x, y) {
+  let best = null, bd = 14;
+  document.querySelectorAll('#acts button,#stage .top button,header button').forEach(e => {
+    const r = e.getBoundingClientRect(); if (!r.width) return;
+    const dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom), d = Math.hypot(dx, dy);
+    if (d < bd) { bd = d; best = e; }
+  });
+  return best;
+}
 /* ---------- orientation ---------- */
 function tryLandscape() {
   try {
@@ -3214,7 +3236,7 @@ function showWait() {
 try {
   if (localStorage.getItem('rami.test')) window.__rami = {
     get S() { return S; }, NET, HX, act, AI, E, clone, onStock, onDisc, onDiscard, onOpen, onCard, onMeld, onTableMeld, closeModal, hostCreate, clientJoin, netNewGame, nextRound, myTurn, render, save,
-    setSel: v => { sel = new Set(v); }, propose, castVote, signed, get props() { return NET.props; }, get toastText() { return $('toast').innerText; }, get busy() { return busy; }, get dealing() { return dealing; }, get redealing() { return redealing; }, get qlen() { return NET.q.length + NET.hq.length; }
+    setSel: v => { sel = new Set(v); }, get sel() { return sel; }, get staged() { return staged; }, propose, castVote, signed, get props() { return NET.props; }, get toastText() { return $('toast').innerText; }, get busy() { return busy; }, get dealing() { return dealing; }, get redealing() { return redealing; }, get qlen() { return NET.q.length + NET.hq.length; }
   };
   if (localStorage.getItem('rami.test')) window.__send = m => { m.m = rid(); const t = NET.all; sendChain = sendChain.then(() => seal(m)).then(u8 => NET.conns.forEach(c => c.pub(t, u8))); };
 } catch (e) {}
