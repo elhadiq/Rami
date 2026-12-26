@@ -121,6 +121,7 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
 .btn.go{background:var(--ok);color:#06301c}
 .btn.red{background:var(--red);color:#fff}
 .btn:disabled,.btn[data-off]{opacity:.33}
+textarea.rep{width:100%;box-sizing:border-box;border-radius:10px;border:1px solid #0003;padding:8px;font:15px/1.4 Cairo,sans-serif;resize:none;user-select:text;-webkit-user-select:text}
 #bChat{position:relative}#bChat.dot::after{content:'';position:absolute;top:3px;right:3px;width:9px;height:9px;border-radius:50%;background:#e74c3c;border:2px solid #fff}
 .chatb{position:fixed;z-index:9;pointer-events:none;max-width:220px;background:#fff;color:#1d1d1d;border-radius:14px;padding:4px 11px;font:700 14px/1.35 Cairo,sans-serif;box-shadow:0 3px 10px #0006;animation:chatb 3.8s forwards;overflow-wrap:anywhere}
 @keyframes chatb{0%{opacity:0;transform:scale(.7)}8%{opacity:1;transform:scale(1)}85%{opacity:1}100%{opacity:0}}
@@ -534,12 +535,28 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
     return { meld: copyMeld(m, s2), joker: jk2 };
   }
 
+  /* An opening (classic rule, his words Dec 26): the سويفي and the تيرسي and the 71 points
+   * come from melds WITHOUT a joker. Once those are there, melds WITH a joker may be laid in the
+   * same opening, and their points (joker at the value it stands for) are added to the total.
+   * points = the joker-free melds' points (must reach the threshold);
+   * total  = every meld, jokers counted (what a later opening has to beat).
+   * With «الجوكر كيتحسب» on, jokers count everywhere. */
   function openingInfo(melds, st) {
     st = st || DEFAULTS;
-    var pts = 0, runs = 0, sets = 0, R = st.openRuns !== undefined ? st.openRuns : 1, Sn = st.openSets !== undefined ? st.openSets : 1;
-    melds.forEach(function (m) { pts += st.jokerCountsOpen ? meldValue(m) : meldPoints(m); if (m.type === 'run') runs++; else sets++; });
+    var pts = 0, total = 0, runs = 0, sets = 0, R = st.openRuns !== undefined ? st.openRuns : 1, Sn = st.openSets !== undefined ? st.openSets : 1;
+    melds.forEach(function (m) {
+      var free = st.jokerCountsOpen || jokersIn(m) === 0;
+      total += meldValue(m);
+      if (!free) return;
+      pts += meldValue(m);
+      if (m.type === 'run') runs++; else sets++;
+    });
     var hasRun = runs >= R, hasSet = sets >= Sn;
-    return { points: pts, runs: runs, sets: sets, needRuns: R, needSets: Sn, hasRun: hasRun, hasSet: hasSet, valid: pts >= st.openingPoints && hasRun && hasSet && melds.length > 0 };
+    return { points: pts, total: total, runs: runs, sets: sets, needRuns: R, needSets: Sn, hasRun: hasRun, hasSet: hasSet, valid: pts >= st.openingPoints && hasRun && hasSet && melds.length > 0 };
+  }
+  // what an opening must reach now: the threshold without jokers, and more than the last opening (all counted)
+  function openingNeeds(state) {
+    return { base: state.settings.openingPoints, total: (state.lastOpen || 0) + 1 };
   }
 
   /* ---------------- game state ---------------- */
@@ -734,11 +751,11 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
       }
       if (!info.hasRun) return fail(info.needRuns > 1 ? 'أول نزول يحتاج ' + info.needRuns + ' سويفي على الأقل' : 'أول نزول يحتاج سويفي واحدا على الأقل');
       if (!info.hasSet) return fail(info.needSets > 1 ? 'أول نزول يحتاج ' + info.needSets + ' تيرسي على الأقل' : 'أول نزول يحتاج تيرسي واحدا على الأقل');
-      var need = openingRequired(state);
-      if (info.points < need) return fail('المجموع ' + info.points + ' (بدون الجوكر)، والمطلوب ' + need + (state.lastOpen ? ' (أكثر من النزول السابق ' + state.lastOpen + ')' : ''));
+      if (info.points < st.openingPoints) return fail('المجموع بدون الجوكر ' + info.points + '، والمطلوب ' + st.openingPoints + ' (سويفي وتيرسي بلا جوكر)');
+      if (state.lastOpen && info.total <= state.lastOpen) return fail('المجموع ' + info.total + '، والمطلوب أكثر من النزول السابق ' + state.lastOpen);
       p.opened = true;
-      state.lastOpen = info.points;
-      log(state, { t: 'open', p: state.current, pts: info.points });
+      state.lastOpen = info.total;
+      log(state, { t: 'open', p: state.current, pts: info.total });
     }
     melds.forEach(function (m) { m.owner = state.current; state.table.push(m); });
     p.hand = p.hand.filter(function (c) { return all.indexOf(c.id) < 0; });
@@ -905,7 +922,7 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
     makeDeck: makeDeck, rand: rand, shuffle: shuffle,
     posValue: posValue, rankValue: rankValue,
     analyzeMeld: analyzeMeld, meldPoints: meldPoints, meldValue: meldValue, jokersIn: jokersIn,
-    extendMeld: extendMeld, swapJoker: swapJoker, openingInfo: openingInfo,
+    extendMeld: extendMeld, swapJoker: swapJoker, openingInfo: openingInfo, openingNeeds: openingNeeds,
     newGame: newGame, startRound: startRound, fourJokers: fourJokers, openingRequired: openingRequired, nextRound: nextRound, nextAlive: nextAlive, aliveList: aliveList,
     drawStock: drawStock, canTakeDiscard: canTakeDiscard, takeDiscard: takeDiscard, returnDiscard: returnDiscard,
     layMelds: layMelds, addModes: addModes, addToMeld: addToMeld, discard: discard,
@@ -941,11 +958,11 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
     var J = hand.length - nat.length;
     var maxJ = Math.min(st.maxJokersPerMeld, J);
     var out = [], seen = {};
-    function push(ids, k, type, pts) {
+    function push(ids, k, type, pts, full) {
       var key = ids.slice().sort(function (a, b) { return a - b; }).join(',') + '|' + k;
       if (seen[key]) return;
       seen[key] = 1;
-      out.push({ ids: ids, jokers: k, type: type, pts: pts });
+      out.push({ ids: ids, jokers: k, type: type, pts: pts, full: full === undefined ? pts : full });
     }
     // تيرسي
     var byRank = {};
@@ -957,7 +974,7 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
           var n = chosen.length;
           if (n < 2) return;
           for (var k = 0; k <= maxJ; k++) {
-            if (n + k >= 3 && n + k <= 4) push(chosen.map(function (c) { return c.id; }), k, 'set', (st.jokerCountsOpen ? n + k : n) * E.rankValue(r));
+            if (n + k >= 3 && n + k <= 4) push(chosen.map(function (c) { return c.id; }), k, 'set', (st.jokerCountsOpen ? n + k : n) * E.rankValue(r), (n + k) * E.rankValue(r));
           }
           return;
         }
@@ -981,15 +998,16 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
       for (var lo = 1; lo <= 12; lo++) {
         for (var hi = lo + 2; hi <= 14; hi++) {
           for (var variant = 0; variant < 2; variant++) {
-            var ids = [], missing = 0, pts = 0, used = {};
+            var ids = [], missing = 0, pts = 0, full = 0, used = {};
             for (var p = lo; p <= hi; p++) {
               var cs = (at[p] || []).filter(function (c) { return !used[c.id]; });
+              full += E.posValue(p);
               if (!cs.length) { missing++; if (st.jokerCountsOpen) pts += E.posValue(p); continue; }
               var c2 = variant === 0 ? cs[0] : cs[cs.length - 1];
               used[c2.id] = 1; ids.push(c2.id); pts += E.posValue(p);
             }
             if (missing > maxJ || ids.length < 2) continue;
-            push(ids, missing, 'run', pts);
+            push(ids, missing, 'run', pts, full);
           }
         }
       }
@@ -1001,7 +1019,7 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
    * mode 'open': must be a valid opening (run + set + points); 'any': no condition.
    * Returns {melds:[[ids]], used, points, leftoverJokerOnly} or null */
   function bestPartition(hand, st, mode, mustInclude, minPts) {
-    var need = minPts || st.openingPoints;
+    var needTotal = minPts || 0;   // more than the last opening, jokers counted
     var cands = candidates(hand, st);
     var nat = hand.filter(function (c) { return !c.j; });
     var jokers = hand.filter(function (c) { return c.j; });
@@ -1016,23 +1034,24 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
     var n = hand.length;
 
     function leaf(jUsed) {
-      var cards = 0, pts = 0, run = 0, set = 0, hasMust = mustInclude == null;
+      var cards = 0, pts = 0, run = 0, set = 0, base = 0, total = 0, hasMust = mustInclude == null;
       var NR = st.openRuns !== undefined ? st.openRuns : 1, NS = st.openSets !== undefined ? st.openSets : 1;
       for (var i = 0; i < chosen.length; i++) {
         var m = chosen[i];
-        cards += m.ids.length + m.jokers; pts += m.pts;
-        if (m.type === 'run') run++; else set++;
+        cards += m.ids.length + m.jokers; pts += m.pts; total += m.full;
+        // the سويفي, the تيرسي and the threshold come from melds without a joker
+        if (st.jokerCountsOpen || !m.jokers) { base += m.pts; if (m.type === 'run') run++; else set++; }
         if (!hasMust && m.ids.indexOf(mustInclude) >= 0) hasMust = true;
       }
       var left = n - cards;
       if (left < 1 || !hasMust) return;
-      if (mode === 'open' && (pts < need || run < NR || set < NS || !chosen.length)) return;
+      if (mode === 'open' && (base < st.openingPoints || total < needTotal || run < NR || set < NS || !chosen.length)) return;
       if (mode === 'open' && mustInclude != null) {
         // the run and the set must not use the القاع card
         var r2 = 0, s2 = 0, o2 = 0;
         for (var q2 = 0; q2 < chosen.length; q2++) {
           if (chosen[q2].ids.indexOf(mustInclude) >= 0) continue;
-          o2++; if (chosen[q2].type === 'run') r2++; else s2++;
+          o2++; if (!st.jokerCountsOpen && chosen[q2].jokers) continue; if (chosen[q2].type === 'run') r2++; else s2++;
         }
         if (r2 < NR || s2 < NS || !o2) return;
       }
@@ -1164,7 +1183,7 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
       // a later القاع card must be laid down at once
       var mid = state.mustUse, usedOk = false;
       if (!p().opened) {
-        var op0 = bestPartition(p().hand, st, 'open', mid, E.openingRequired(state));
+        var op0 = bestPartition(p().hand, st, 'open', mid, (state.lastOpen || 0) + 1);
         if (op0 && E.layMelds(state, op0.melds).ok) { acts.push({ type: 'lay', melds: op0.melds }); usedOk = true; }
       } else {
         var pm = bestPartition(p().hand, st, 'any', mid);
@@ -1185,7 +1204,7 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
     var lv = level(state), easy = lv === 'easy';
     if (!state.dealerStart) {
       if (!p().opened && !(easy && dice(state, 5) < 60)) {
-        var op = bestPartition(p().hand, st, 'open', null, E.openingRequired(state));
+        var op = bestPartition(p().hand, st, 'open', null, (state.lastOpen || 0) + 1);
         if (op && E.layMelds(state, op.melds).ok) acts.push({ type: 'lay', melds: op.melds });
       }
       if (p().opened) {
@@ -1267,7 +1286,7 @@ let sel = new Set(), staged = [], busy = false, lastNew = null, note = '', noteE
 let popMelds = new Set();
 
 /* ---------- language: الدارجة (default) or العربية ---------- */
-const DZ = {"أدر الهاتف بالعرض لتلعب براحة": "دوّر التيليفون بالعرض باش تلعب مرتاح", "العب عموديا": "لعب بالطول", "سحبتَ من الكومة": "جبدتي من الكومة", "سحب من الكومة": "جبد من الكومة", "سحبت من الكومة": "جبدات من الكومة", "أخذتَ ورقة القاع": "هزّيتي ورقة القاع", "أخذ ورقة القاع": "هزّ ورقة القاع", "أخذت ورقة القاع": "هزّات ورقة القاع", "رددتَ ورقة القاع": "رجّعتي ورقة القاع", "ردّ ورقة القاع": "رجّع ورقة القاع", "ردّت ورقة القاع": "رجّعات ورقة القاع", "نزلتَ": "نزلتي", "نزلت": "نزلات", "نزّلتَ تركيبة": "نزّلتي تركيبة", "نزّلت تركيبة": "نزّلات تركيبة", "ألصقتَ ورقة": "لصقتي ورقة", "ألصق ورقة": "لصق ورقة", "ألصقت ورقة": "لصقات ورقة", "بدّلتَ الجوكر وأخذته": "بدّلتي الجوكر وهزّيتيه", "بدّل الجوكر وأخذه": "بدّل الجوكر وهزّو", "بدّلت الجوكر وأخذته": "بدّلات الجوكر وهزّاتو", "رميتَ": "لوّحتي", "رمى": "لوّح", "رمت": "لوّحات", "أغلقتَ": "سدّيتي", "أغلق": "سدّ", "أغلقت": "سدّات", "انتهت الكومة: نضمس أوراق القاع ونرجعها إلى الكومة، وتبقى الورقة الأخيرة في القاع.": "سالات الكومة: كنضمسو ورق القاع ونرجعوه للكومة، والورقة اللخرة كتبقى فالقاع.", "سهل": "ساهل", "صعب": "صعيب", "مرحبا بك في الرامي": "مرحبا بيك فالرامي", "مستوى الحاسوب": "مستوى الخصوم", "كم لاعبا على الطاولة؟": "شحال من لاعب فالطابلة؟", "لاعبان": "جوج لاعبين", "أنت والحاسوب": "نتا وخصم واحد", "أنت و3 لاعبين": "نتا و3 خصوم", "أربعة": "ربعة", "ثلاثة لاعبين": "تلاتة د اللاعبين", "إلغاء الاختيار": "حيّد الاختيار", "إلغاء": "لغي", "أنت الموزع ومعك 15 ورقة.": "نتا اللي فرّقتي وعندك 15 ورقة.", "ارمِ ورقة في القاع": "لوّح ورقة فالقاع", "لتبدأ": "باش تبدا", "الموزع": "المفرّق", "موزع": "مفرّق", "أُقصيتَ من هذه اللعبة.": "خرجتي من هاد اللعبة.", "أُقصي": "خرج", "اضغط لترمي": "برك باش تلوّح", "ورقة حرة": "ورقة حرّة", "للنزول بها فقط": "غير اللي غادي ينزل بيها", "دورك: اضغط <b>الكومة</b> أو <b>القاع</b>.": "نوبتك: جبد من <b>الكومة</b> ولا من <b>القاع</b>.", "أنت الموزع: ارمِ ورقة في القاع لتبدأ.": "نتا اللي فرّقتي: لوّح ورقة فالقاع باش تبدا.", "أضف تركيبات حتى تبلغ ": "زيد التركيبات حتى توصل ", " ثم اضغط افتح.": " ومن بعد برك على «نزّل».", "رتّب أوراقك بالسحب، واختر أوراق تركيبة ثم «نزّل»، وارمِ ورقة في القاع.": "رتّب الورق ديالك بصبعك، ختار تركيبة وبرك «نزّل»، ولوّح ورقة فالقاع.", "تركيباتك تظهر هنا.": "التركيبات ديالك غادي يبانو هنا.", "تركيباتك": "التركيبات ديالك", "لم ينزل الخصوم بعد.": "الخصوم مازال ما نزلوش.", "لم ينزل أحد بعد. أول نزول يحتاج ": "حتى واحد ما نزل. أول نزول خاصو ", " نقطة (بدون الجوكر) وفيه سويفي وتيرسي.": " نقطة بلا جوكر، وفيه سويفي وتيرسي.", "النقاط ": "النقط ", "النقاط": "النقط", "افتح": "نزّل", "النتيجة": "النتيجة", "الطرح التالي": "الطرح الجاي", "حضّر": "وجّد", "ارمِ": "لوّح", "سحبتَ ": "جبدتي ", "اختر ورقة واحدة ثم اضغط القاع لترميها.": "ختار ورقة وحدة وبرك على القاع باش تلوّحها.", "أخذتَ ": "هزّيتي ", " (ورقة حرة).": " (ورقة حرّة).", ": نزّل بها في هذا الدور أو ردّها.": ": نزّل بيها دابا ولا رجّعها.", "هذه الأوراق لا تكوّن تيرسي ولا سويفي. التيرسي: 3 أو 4 من نفس الرقم بأشكال مختلفة. السويفي: 3 متتابعة من نفس الشكل.": "هاد الورق ماشي تيرسي وماشي سويفي. التيرسي: 3 ولا 4 من نفس الرقم، كل وحدة من شكل. السويفي: 3 تابعين من نفس الشكل.", "نزّلتَ ": "نزّلتي ", "حضّرتَ ": "وجّدتي ", ". أضف تركيبات أخرى أو اضغط افتح.": ". زيد تركيبات أخرى ولا برك على «نزّل».", "نزلتَ بـ ": "نزلتي ب", " نقطة. أحسنت!": " نقطة. مزيان!", "أغلقتَ بالجوكر! العقوبة مضاعفة.": "سدّيتي بالجوكر! العقوبة دوبل.", "رددتَ ورقة القاع. اسحب من الكومة.": "رجّعتي ورقة القاع. جبد من الكومة.", "اختر ورقة واحدة من يدك ثم اضغط على التركيبة، أو اسحبها إليها.": "ختار ورقة وحدة من يدك وبرك على التركيبة، ولا جرّها ليها.", "بدّلتَ الجوكر وأخذته.": "بدّلتي الجوكر وهزّيتيه.", "ألصقتَ الورقة.": "لصقتي الورقة.", "كيف تضع الورقة؟": "فين بغيتي تحط الورقة؟", "يمكنك أن تكمّل بها التيرسي، أو أن تأخذ بها الجوكر.": "تقدر تكمّل بيها التيرسي، ولا تهزّ بيها الجوكر.", "أكمّل التركيبة": "نكمّل التركيبة", "آخذ الجوكر": "نهزّ الجوكر", "انتظر دورك لتنزّل.": "تسنّى نوبتك باش تنزّل.", "ارمِ ورقة واحدة فقط في القاع.": "لوّح غير ورقة وحدة فالقاع.", "لا يمكنك الإلصاق قبل أول نزول.": "ما تقدرش تلصق قبل ما تنزل.", "هذه الأوراق لا تصلح لهذه التركيبة.": "هاد الورق ما كيمشيش مع هاد التركيبة.", "ألصقتَ ": "لصقتي ", " أوراق.": " ورقات.", "رتّب أوراقك الآن، وانتظر دورك لتنزّل.": "رتّب الورق ديالك دابا، وتسنّى نوبتك باش تنزّل.", " بـ ": " ب", "انتهى الطرح ": "سالا الطرح ", "انتهت الأوراق دون أن يغلق أحد: لا نقاط في هذا الطرح.": "سالا الورق وحتى واحد ما سدّ: ما كاين نقط فهاد الطرح.", " بالجوكر: العقوبة مضاعفة": " بالجوكر: العقوبة دوبل", "الأوراق": "الورق", "أوراق الخصوم": "ورق الخصوم", "من يبلغ ": "اللي وصل ", " يُقصى، وآخر من يبقى يربح.": " كيخرج، واللي بقا اللخر هو اللي كيربح.", "مبروك! ربحتَ اللعبة": "مبروك! ربحتي اللعبة", "انتهت اللعبة: الفائز ": "سالات اللعبة: ربح ", "إغلاق": "سدّ", "جدول النقاط (الرول)": "جدول النقط (الرول)", "جدول النقاط": "جدول النقط", "العقوبة تُجمع طرحا بعد طرح. ": "العقوبة كتتجمع طرح من بعد طرح. ", "قواعد اللعبة": "قوانين اللعبة", "عدد اللاعبين": "شحال من لاعب", "حجم الأوراق": "قدّ الورق", "الاهتزاز": "الرعشة", "سرعة الخصوم": "زربة الخصوم", "سريعة": "زربانة", "بطيئة": "بشوية", "الجوكر في التركيبة الواحدة": "شحال من جوكر فالتركيبة", "جوكران": "جوج جواكر", "الإلصاق في تركيبات الآخرين": "اللصق فتركيبات الآخرين", "تبديل الجوكر الموجود على الطاولة": "تبديل الجوكر اللي فالطابلة", "خلط القاع إذا نفدت الكومة": "ضمس القاع إلا سالات الكومة", "نقاط أول نزول": "نقط أول نزول", "حد الإقصاء": "حد الخروج", "السرعة وحجم الأوراق والصوت تتغير فورا. باقي الإعدادات تبدأ مع لعبة جديدة.": "الزربة وقدّ الورق والصوت واللغة كيتبدلو دغيا. الباقي كيبدا مع لعبة جديدة.", "حفظ ولعبة جديدة": "سجّل وبدا لعبة جديدة", "حفظ فقط": "سجّل غير", "تابعنا لعبتك من حيث توقفت.": "كمّلنا اللعبة ديالك من فين حبستي.", "أنت": "نتا", "الطرح ": "الطرح ", "ليس وقت السحب": "ماشي وقت الجبيد", "لا يمكن أخذ ورقة القاع الآن": "ما تقدرش تهزّ ورقة القاع دابا", "لا يمكن رد الورقة الآن": "ما تقدرش ترجّع الورقة دابا", "الورقة لم تعد في يدك": "الورقة ما بقاتش فيدك", "اسحب ورقة أولا": "جبد ورقة اللول", "الموزع يبدأ برمي ورقة في القاع فقط": "المفرّق كيبدا غير بتلويح ورقة فالقاع", "لا توجد تركيبة": "ما كاينة حتى تركيبة", "أوراق غير موجودة في اليد": "هاد الورق ماشي فيدك", "تركيبة غير صحيحة": "التركيبة ماشي صحيحة", "نفس الورقة في تركيبتين": "نفس الورقة فجوج تركيبات", "يجب أن تبقى في يدك ورقة تغلق بها في القاع": "خاصك تخلي ورقة فيدك باش تسدّ بيها فالقاع", "ورقة القاع تدخل في تركيبة أخرى: يجب أن يكون عندك سويفي وتيرسي كاملان بدونها": "ورقة القاع خاصها تدخل فتركيبة أخرى: خاصك سويفي وتيرسي واجدين بلا بيها", "أول نزول يحتاج سويفي واحدا على الأقل": "أول نزول خاصو على الأقل سويفي", "أول نزول يحتاج تيرسي واحدا على الأقل": "أول نزول خاصو على الأقل تيرسي", " (بدون الجوكر)، والمطلوب ": " (بلا جوكر)، وخاصك ", " (أكثر من النزول السابق ": " (كثر من النزول اللي قبل ", "تركيبة غير موجودة": "التركيبة ما كايناش", "لا يمكنك الإلصاق قبل أول نزول (": "ما تقدرش تلصق قبل ما تنزل (", "الإلصاق في تركيبات الآخرين غير مفعل": "اللصق فتركيبات الآخرين مسدود", "الورقة ليست في يدك": "الورقة ماشي فيدك", "يجب أن تبقى في يدك ورقة تغلق بها": "خاصك تخلي ورقة فيدك باش تسدّ بيها", "هذه الورقة لا تصلح لهذه التركيبة": "هاد الورقة ما كتمشيش مع هاد التركيبة", "ورقة القاع التي أخذتها يجب أن تنزل بها في تركيبة، أو ردها واسحب من الكومة": "ورقة القاع اللي هزّيتي خاصك تنزل بيها فتركيبة، ولا رجّعها وجبد من الكومة", "الطرح لم ينته": "الطرح مازال ما سالاش", "اللغة": "اللغة", "دورك": "نوبتك", "دور <b>": "نوبة <b>", "أنت الموزع.": "نتا اللي فرّقتي."};
+const DZ = {"أدر الهاتف بالعرض لتلعب براحة": "دوّر التيليفون بالعرض باش تلعب مرتاح", "العب عموديا": "لعب بالطول", "سحبتَ من الكومة": "جبدتي من الكومة", "سحب من الكومة": "جبد من الكومة", "سحبت من الكومة": "جبدات من الكومة", "أخذتَ ورقة القاع": "هزّيتي ورقة القاع", "أخذ ورقة القاع": "هزّ ورقة القاع", "أخذت ورقة القاع": "هزّات ورقة القاع", "رددتَ ورقة القاع": "رجّعتي ورقة القاع", "ردّ ورقة القاع": "رجّع ورقة القاع", "ردّت ورقة القاع": "رجّعات ورقة القاع", "نزلتَ": "نزلتي", "نزلت": "نزلات", "نزّلتَ تركيبة": "نزّلتي تركيبة", "نزّلت تركيبة": "نزّلات تركيبة", "ألصقتَ ورقة": "لصقتي ورقة", "ألصق ورقة": "لصق ورقة", "ألصقت ورقة": "لصقات ورقة", "بدّلتَ الجوكر وأخذته": "بدّلتي الجوكر وهزّيتيه", "بدّل الجوكر وأخذه": "بدّل الجوكر وهزّو", "بدّلت الجوكر وأخذته": "بدّلات الجوكر وهزّاتو", "رميتَ": "لحتي", "رمى": "لوح", "رمت": "لوحات", "أغلقتَ": "سدّيتي", "أغلق": "سدّ", "أغلقت": "سدّات", "انتهت الكومة: نضمس أوراق القاع ونرجعها إلى الكومة، وتبقى الورقة الأخيرة في القاع.": "سالات الكومة: كنضمسو ورق القاع ونرجعوه للكومة، والورقة اللخرة كتبقى فالقاع.", "سهل": "ساهل", "صعب": "صعيب", "مرحبا بك في الرامي": "مرحبا بيك فالرامي", "مستوى الحاسوب": "مستوى الخصوم", "كم لاعبا على الطاولة؟": "شحال من لاعب فالطابلة؟", "لاعبان": "جوج لاعبين", "أنت والحاسوب": "نتا وخصم واحد", "أنت و3 لاعبين": "نتا و3 خصوم", "أربعة": "ربعة", "ثلاثة لاعبين": "تلاتة د اللاعبين", "إلغاء الاختيار": "حيّد الاختيار", "إلغاء": "لغي", "أنت الموزع ومعك 15 ورقة.": "نتا اللي فرّقتي وعندك 15 ورقة.", "ارمِ ورقة في القاع": "لوح ورقة فالقاع", "لتبدأ": "باش تبدا", "الموزع": "المفرّق", "موزع": "مفرّق", "أُقصيتَ من هذه اللعبة.": "خرجتي من هاد اللعبة.", "أُقصي": "خرج", "اضغط لترمي": "برك باش تلوح", "ورقة حرة": "ورقة حرّة", "للنزول بها فقط": "غير اللي غادي ينزل بيها", "دورك: اضغط <b>الكومة</b> أو <b>القاع</b>.": "نوبتك: جبد من <b>الكومة</b> ولا من <b>القاع</b>.", "أنت الموزع: ارمِ ورقة في القاع لتبدأ.": "نتا اللي فرّقتي: لوح ورقة فالقاع باش تبدا.", "أضف تركيبات حتى تبلغ ": "زيد التركيبات حتى توصل ", " ثم اضغط افتح.": " ومن بعد برك على «نزّل».", "رتّب أوراقك بالسحب، واختر أوراق تركيبة ثم «نزّل»، وارمِ ورقة في القاع.": "رتّب الورق ديالك بصبعك، ختار تركيبة وبرك «نزّل»، ولوح ورقة فالقاع.", "تركيباتك تظهر هنا.": "التركيبات ديالك غادي يبانو هنا.", "تركيباتك": "التركيبات ديالك", "لم ينزل الخصوم بعد.": "الخصوم مازال ما نزلوش.", "لم ينزل أحد بعد. أول نزول يحتاج ": "حتى واحد ما نزل. أول نزول خاصو ", " نقطة (بدون الجوكر) وفيه سويفي وتيرسي.": " نقطة بلا جوكر، وفيه سويفي وتيرسي.", "النقاط ": "النقط ", "النقاط": "النقط", "افتح": "نزّل", "النتيجة": "النتيجة", "الطرح التالي": "الطرح الجاي", "حضّر": "وجّد", "ارمِ": "لوح", "سحبتَ ": "جبدتي ", "اختر ورقة واحدة ثم اضغط القاع لترميها.": "ختار ورقة وحدة وبرك على القاع باش تلوحها.", "أخذتَ ": "هزّيتي ", " (ورقة حرة).": " (ورقة حرّة).", ": نزّل بها في هذا الدور أو ردّها.": ": نزّل بيها دابا ولا رجّعها.", "هذه الأوراق لا تكوّن تيرسي ولا سويفي. التيرسي: 3 أو 4 من نفس الرقم بأشكال مختلفة. السويفي: 3 متتابعة من نفس الشكل.": "هاد الورق ماشي تيرسي وماشي سويفي. التيرسي: 3 ولا 4 من نفس الرقم، كل وحدة من شكل. السويفي: 3 تابعين من نفس الشكل.", "نزّلتَ ": "نزّلتي ", "حضّرتَ ": "وجّدتي ", ". أضف تركيبات أخرى أو اضغط افتح.": ". زيد تركيبات أخرى ولا برك على «نزّل».", "نزلتَ بـ ": "نزلتي ب", " نقطة. أحسنت!": " نقطة. مزيان!", "أغلقتَ بالجوكر! العقوبة مضاعفة.": "سدّيتي بالجوكر! العقوبة دوبل.", "رددتَ ورقة القاع. اسحب من الكومة.": "رجّعتي ورقة القاع. جبد من الكومة.", "اختر ورقة واحدة من يدك ثم اضغط على التركيبة، أو اسحبها إليها.": "ختار ورقة وحدة من يدك وبرك على التركيبة، ولا جرّها ليها.", "بدّلتَ الجوكر وأخذته.": "بدّلتي الجوكر وهزّيتيه.", "ألصقتَ الورقة.": "لصقتي الورقة.", "كيف تضع الورقة؟": "فين بغيتي تحط الورقة؟", "يمكنك أن تكمّل بها التيرسي، أو أن تأخذ بها الجوكر.": "تقدر تكمّل بيها التيرسي، ولا تهزّ بيها الجوكر.", "أكمّل التركيبة": "نكمّل التركيبة", "آخذ الجوكر": "نهزّ الجوكر", "انتظر دورك لتنزّل.": "تسنّى نوبتك باش تنزّل.", "ارمِ ورقة واحدة فقط في القاع.": "لوح غير ورقة وحدة فالقاع.", "لا يمكنك الإلصاق قبل أول نزول.": "ما تقدرش تلصق قبل ما تنزل.", "هذه الأوراق لا تصلح لهذه التركيبة.": "هاد الورق ما كيمشيش مع هاد التركيبة.", "ألصقتَ ": "لصقتي ", " أوراق.": " ورقات.", "رتّب أوراقك الآن، وانتظر دورك لتنزّل.": "رتّب الورق ديالك دابا، وتسنّى نوبتك باش تنزّل.", " بـ ": " ب", "انتهى الطرح ": "سالا الطرح ", "انتهت الأوراق دون أن يغلق أحد: لا نقاط في هذا الطرح.": "سالا الورق وحتى واحد ما سدّ: ما كاين نقط فهاد الطرح.", " بالجوكر: العقوبة مضاعفة": " بالجوكر: العقوبة دوبل", "الأوراق": "الورق", "أوراق الخصوم": "ورق الخصوم", "من يبلغ ": "اللي وصل ", " يُقصى، وآخر من يبقى يربح.": " كيخرج، واللي بقا اللخر هو اللي كيربح.", "مبروك! ربحتَ اللعبة": "مبروك! ربحتي اللعبة", "انتهت اللعبة: الفائز ": "سالات اللعبة: ربح ", "إغلاق": "سدّ", "جدول النقاط (الرول)": "جدول النقط (الرول)", "جدول النقاط": "جدول النقط", "العقوبة تُجمع طرحا بعد طرح. ": "العقوبة كتتجمع طرح من بعد طرح. ", "قواعد اللعبة": "قوانين اللعبة", "عدد اللاعبين": "شحال من لاعب", "حجم الأوراق": "قدّ الورق", "الاهتزاز": "الرعشة", "سرعة الخصوم": "زربة الخصوم", "سريعة": "زربانة", "بطيئة": "بشوية", "الجوكر في التركيبة الواحدة": "شحال من جوكر فالتركيبة", "جوكران": "جوج جواكر", "الإلصاق في تركيبات الآخرين": "اللصق فتركيبات الآخرين", "تبديل الجوكر الموجود على الطاولة": "تبديل الجوكر اللي فالطابلة", "خلط القاع إذا نفدت الكومة": "ضمس القاع إلا سالات الكومة", "نقاط أول نزول": "نقط أول نزول", "حد الإقصاء": "حد الخروج", "السرعة وحجم الأوراق والصوت تتغير فورا. باقي الإعدادات تبدأ مع لعبة جديدة.": "الزربة وقدّ الورق والصوت واللغة كيتبدلو دغيا. الباقي كيبدا مع لعبة جديدة.", "حفظ ولعبة جديدة": "سجّل وبدا لعبة جديدة", "حفظ فقط": "سجّل غير", "تابعنا لعبتك من حيث توقفت.": "كمّلنا اللعبة ديالك من فين حبستي.", "أنت": "نتا", "الطرح ": "الطرح ", "ليس وقت السحب": "ماشي وقت الجبيد", "لا يمكن أخذ ورقة القاع الآن": "ما تقدرش تهزّ ورقة القاع دابا", "لا يمكن رد الورقة الآن": "ما تقدرش ترجّع الورقة دابا", "الورقة لم تعد في يدك": "الورقة ما بقاتش فيدك", "اسحب ورقة أولا": "جبد ورقة اللول", "الموزع يبدأ برمي ورقة في القاع فقط": "المفرّق كيبدا غير بتلويح ورقة فالقاع", "لا توجد تركيبة": "ما كاينة حتى تركيبة", "أوراق غير موجودة في اليد": "هاد الورق ماشي فيدك", "تركيبة غير صحيحة": "التركيبة ماشي صحيحة", "نفس الورقة في تركيبتين": "نفس الورقة فجوج تركيبات", "يجب أن تبقى في يدك ورقة تغلق بها في القاع": "خاصك تخلي ورقة فيدك باش تسدّ بيها فالقاع", "ورقة القاع تدخل في تركيبة أخرى: يجب أن يكون عندك سويفي وتيرسي كاملان بدونها": "ورقة القاع خاصها تدخل فتركيبة أخرى: خاصك سويفي وتيرسي واجدين بلا بيها", "أول نزول يحتاج سويفي واحدا على الأقل": "أول نزول خاصو على الأقل سويفي", "أول نزول يحتاج تيرسي واحدا على الأقل": "أول نزول خاصو على الأقل تيرسي", " (بدون الجوكر)، والمطلوب ": " (بلا جوكر)، وخاصك ", " (أكثر من النزول السابق ": " (كثر من النزول اللي قبل ", "تركيبة غير موجودة": "التركيبة ما كايناش", "لا يمكنك الإلصاق قبل أول نزول (": "ما تقدرش تلصق قبل ما تنزل (", "الإلصاق في تركيبات الآخرين غير مفعل": "اللصق فتركيبات الآخرين مسدود", "الورقة ليست في يدك": "الورقة ماشي فيدك", "يجب أن تبقى في يدك ورقة تغلق بها": "خاصك تخلي ورقة فيدك باش تسدّ بيها", "هذه الورقة لا تصلح لهذه التركيبة": "هاد الورقة ما كتمشيش مع هاد التركيبة", "ورقة القاع التي أخذتها يجب أن تنزل بها في تركيبة، أو ردها واسحب من الكومة": "ورقة القاع اللي هزّيتي خاصك تنزل بيها فتركيبة، ولا رجّعها وجبد من الكومة", "الطرح لم ينته": "الطرح مازال ما سالاش", "اللغة": "اللغة", "دورك": "نوبتك", "دور <b>": "نوبة <b>", "أنت الموزع.": "نتا اللي فرّقتي."};
 const DZRE = new RegExp(Object.keys(DZ).sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
 const L = t => (prefs.lang === 'fu' || typeof t !== 'string') ? t : t.replace(DZRE, m => DZ[m]);
 const dz = () => prefs.lang !== 'fu';
@@ -1709,10 +1728,10 @@ function renderStage() {
   $('center').classList.toggle('stg', staged.length > 0);
   if (!staged.length) { st.className = ''; st.innerHTML = ''; stageHTML = ''; return; }
   const info = E.openingInfo(stagedMelds(), S.settings);
-  info.valid = info.valid && info.points >= E.openingRequired(S);
+  info.valid = info.valid && (!S.lastOpen || info.total > S.lastOpen);
   st.className = 'on';
   const cnt = (n, need, w) => need === 0 ? '' : ` · ${w} ${need > 1 ? n + '/' + need : (n >= need ? '✓' : '✗')}`;
-  const html = L(`<div class="top"><span>النقاط ${info.points} / ${E.openingRequired(S)}${cnt(info.runs, info.needRuns, 'سويفي')}${cnt(info.sets, info.needSets, 'تيرسي')}</span>
+  const html = L(`<div class="top"><span>${T('بلا جوكر', 'بدون جوكر')} ${info.points} / ${S.settings.openingPoints}${info.total !== info.points || S.lastOpen ? ` · ${T('المجموع', 'المجموع')} ${info.total}${S.lastOpen ? ' / ' + (S.lastOpen + 1) : ''}` : ''}${cnt(info.runs, info.needRuns, 'سويفي')}${cnt(info.sets, info.needSets, 'تيرسي')}</span>
     <button class="btn pri" id="bOpen" ${info.valid ? '' : OFF}>افتح</button><button class="btn" id="bCancel">إلغاء</button></div>
     <div class="melds">${stagedMelds().map((m, i) => `<div class="meld" data-s="${i}">${m.slots.map(s => cardHTML(s.c, 'tb', '', jokerRep(m, s))).join('')}</div>`).join('')}</div>`);
   if (html !== stageHTML) { stageHTML = html; st.innerHTML = html; }
@@ -1949,7 +1968,7 @@ function onMeld() {
 }
 function onOpen() {
   if (!myTurn() || S.phase !== 'play') return;
-  const pts = E.openingInfo(stagedMelds(), S.settings).points, n = staged.length;
+  const pts = E.openingInfo(stagedMelds(), S.settings).total, n = staged.length;
   const r = HX('layMelds', staged);
   if (r.ok) {
     staged = []; sel.clear();
@@ -2272,7 +2291,7 @@ async function kick() {
           r = E.layMelds(S, a.melds);
           if (r.ok) {
             for (let k = n0; k < S.table.length; k++) popMelds.add(k);
-            const opPts = E.openingInfo(S.table.slice(n0), S.settings).points;
+            const opPts = E.openingInfo(S.table.slice(n0), S.settings).total;
             say(who(i) + (wasOpen ? vb(i, 'lay') : vb(i, 'open') + ' بـ ' + opPts + ' نقطة'));
             if (!wasOpen) { toast(S.players[i].name + ' ' + vb(i, 'open') + ' ' + opPts, true); }
             render(); snd('meld');
@@ -2455,7 +2474,7 @@ function showSeen(i) {
   const row = cs => cs && cs.length ? `<div class="seen">${cs.map(c => cardHTML(c, 'sm')).join('')}</div>` : `<p class="note">${T('والو', 'لا شيء')}</p>`;
   modal(`<h2>${esc(p.name)}</h2>
     <h3>${T('شنو هزّ من القاع فهاد الطرح', 'ما أخذه من القاع في هذا الطرح')}</h3>${row(sn && sn.took)}
-    <h3>${T('آخر ما لوّح', 'آخر ما رماه')}</h3>${row(sn && sn.threw.slice().reverse())}
+    <h3>${T('آخر ما لوح', 'آخر ما رماه')}</h3>${row(sn && sn.threw.slice().reverse())}
     <p class="note">${T('عندو ' + p.hand.length + ' ورقة' + (p.opened ? '، وهبط.' : '، وما زال ما هبط.'), 'لديه ' + p.hand.length + ' ورقة' + (p.opened ? '، وقد نزل.' : '، ولم ينزل بعد.'))}</p>
     <div class="row"><button class="btn" data-x="">${T('رجع', 'رجوع')}</button></div>`, null, true);
 }
@@ -2469,6 +2488,27 @@ function showScores() {
     <p class="note">العقوبة تُجمع طرحا بعد طرح. من يبلغ ${S.settings.limit} يُقصى، وآخر من يبقى يربح.</p><div class="row"><button class="btn" data-x="">إغلاق</button></div>`);
 }
 
+// a problem report: the player writes it, and their own mail app sends it to the game's author
+const APP_VER = '2.0', REPORT_TO = '';
+function showReport(draft) {
+  modal(`<h2>${T('صيفط شكاية', 'أرسل شكوى')}</h2>
+    <p class="note">${T('كتب شنو وقع ليك، ومن بعد «صيفط» كتحل ليك الإيميل ديالك والميساج واجد.', 'اكتب ما حدث، ثم «أرسل» يفتح بريدك والرسالة جاهزة.')}</p>
+    <textarea id="rTxt" class="rep" maxlength="1500" rows="5" placeholder="${T('شنو المشكل؟', 'ما المشكلة؟')}">${esc(draft || '')}</textarea>
+    <div class="row"><button class="btn" data-x="send">${T('صيفط', 'أرسل')}</button><button class="btn alt" data-x="">${T('رجوع', 'رجوع')}</button></div>`, x => {
+    const t = (NET.repDraft || '').trim();
+    if (x !== 'send') return;
+    if (!t) return showReport();
+    const ua = navigator.userAgent || '', where = window.RamiApp ? 'Android app' : /iPhone|iPad/.test(ua) ? 'iPhone/iPad' : /Android/.test(ua) ? 'Android browser' : 'browser';
+    const body = t + '\n\n---\nالرامي ' + APP_VER + ' · ' + where + ' · ' + screen.width + 'x' + screen.height + ' · ' + (NET.role ? T('مع الصحاب', 'مع الأصدقاء') : T('ضد الروبو', 'ضد الحاسوب'));
+    const url = 'mailto:' + REPORT_TO + '?subject=' + encodeURIComponent(T('الرامي: شكاية', 'الرامي: شكوى')) + '&body=' + encodeURIComponent(body);
+    const a = document.createElement('a'); a.href = url; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+    NET.repDraft = '';
+    // no mail app: the address and the text stay on screen to copy
+    modal(`<h2>${T('شكرا!', 'شكرا!')}</h2><p>${T('إلا ما تحلّش الإيميل، صيفط هاد الميساج لـ', 'إن لم يُفتح البريد، أرسل هذه الرسالة إلى')}</p><p dir="ltr" class="note" style="user-select:all;-webkit-user-select:all">${REPORT_TO}</p>
+      <textarea class="rep" rows="4" readonly style="user-select:all;-webkit-user-select:all">${esc(body)}</textarea><div class="row"><button class="btn" data-x="">${T('سدّ', 'أغلق')}</button></div>`, null, true);
+  }, true);
+  const ta = $('rTxt'); if (ta) { ta.addEventListener('input', () => { NET.repDraft = ta.value; }); NET.repDraft = ta.value; }
+}
 function showMenu() {
   modal(`<h2>القائمة</h2><div class="row" style="flex-direction:column">
     <button class="btn" data-x="rules">قواعد اللعبة</button>
@@ -2481,7 +2521,9 @@ function showMenu() {
     ${NET.role && S && S.net && S.players.filter(p => p.cid).length > 1 ? `<button class="btn" data-x="propose">${T('اقترح تبديل القانون', 'اقترح تغيير قاعدة')}</button>` : ''}
     ${NET.role && playing() ? `<button class="btn" data-x="pause">${T('حبس اللعبة ونكملوها من بعد', 'أوقف اللعبة لنكملها لاحقا')}</button>` : ''}
     ${NET.role ? `<button class="btn alt" data-x="leave">${NET.role === 'host' ? T('سدّ الطابلة ورجع تلعب بوحدك', 'أغلق الطاولة والعب وحدك') : T('خرج من الطابلة', 'اخرج من الطاولة')}</button>` : ''}
+    ${REPORT_TO ? '' : '<!--'}<button class="btn alt" data-x="report">${T('عندك شي مشكل؟ صيفط شكاية', 'هل واجهت مشكلة؟ أرسل شكوى')}</button>${REPORT_TO ? '' : '-->'}
     <button class="btn alt" data-x="">رجوع</button></div>`, x => {
+    if (x === 'report') return showReport();
     if (x === 'rules') showRules(); else if (x === 'settings') showSettings(); else if (x === 'scores') showScores(); else if (x === 'stats') showStats();
     else if (x === 'friends') showFriends(); else if (x === 'leave') netLeave(); else if (x === 'pause') netPause(); else if (x === 'resume') resumeSaved(); else if (x === 'propose') showPropose();
     else if (x === 'new') { if (NET.role === 'host') netNewGame(); else askPlayers(); }
@@ -2556,7 +2598,7 @@ function showRules() {
   <h3>أول نزول</h3>
   <ul><li>تنزل دفعة واحدة تركيبات فيها <b>${needWords(st)} على الأقل</b>، ومجموعها <b>${st.openingPoints} نقطة أو أكثر${st.jokerCountsOpen ? '' : ' بدون الجوكر'}</b>.</li>
   <li>القيم: من 2 إلى 10 بقيمتها، وJ وQ وK بعشرة. اللاص بعشرة في التيرسي (A A A = 30، وA A A A = 40)، وبعشرة إذا جاء بعد K (Q K A = 30)، وبواحد فقط في A 2 3 (= 6).</li>
-  <li>الجوكر يأخذ قيمة الورقة التي يعوّضها${st.jokerCountsOpen ? '، ويُحسب في نقاط أول نزول.' : `، لكنه لا يُحسب أبدا في الـ${st.openingPoints}.`}</li>
+  <li>الجوكر يأخذ قيمة الورقة التي يعوّضها${st.jokerCountsOpen ? '، ويُحسب في نقاط أول نزول.' : `. السويفي والتيرسي والـ${st.openingPoints} تكون بدون جوكر، ثم يمكن أن تضيف في نفس النزول تركيبة فيها الجوكر، وتُضاف نقاطها إلى المجموع الذي يجب أن يفوق النزول السابق.`}</li>
   <li>من ينزل بعد غيره في نفس الطرح يجب أن ينزل بعدد <b>أكبر قطعا</b> من النزول السابق (إذا نزل الأول بـ75، فالموالي يحتاج 76 على الأقل).</li></ul>
   <h3>بعد النزول</h3>
   <ul><li>تنزّل تركيبات جديدة بلا حد أدنى.</li>
@@ -2594,12 +2636,12 @@ function showRulesDz(st) {
   <li>الأشكال: بيك ♠، كور ♥، كارو ♦، تريفل ♣. الأرقام من لاص (A) حتى 10، ومن بعد J وQ وK.</li></ul>
   <h3>التفريق</h3>
   <ul><li>كل واحد كياخذ 14 ورقة، والمفرّق كياخذ 15.</li>
-  <li>المفرّق كيبدا ويلوّح ورقة فـ<b>القاع</b>، ومن بعد كتدور اللعبة على اليسر.</li>
+  <li>المفرّق كيبدا ويلوح ورقة فـ<b>القاع</b>، ومن بعد كتدور اللعبة على اليسر.</li>
   <li>فكل طرح جديد، التفريق كيدوز للي من بعد.</li>
   <li>إلا شي واحد جمع <b>الجوكرات الأربعة</b> فيدو، فأي وقت فالطرح، الطرح كيتعاود: كنضمسو الكارطة ونفرّقو من جديد، بلا نقط لحتى واحد.</li></ul>
   <h3>النوبة</h3>
-  <ul><li>كتجبد ورقة من <b>الكومة</b>، ومن بعد كتلوّح ورقة فـ<b>القاع</b>.</li>
-  <li>أول ورقة لوّحها المفرّق فالقاع <b>حرّة</b>: اللي من بعدو يقدر يهزّها إلا بغا.</li>
+  <ul><li>كتجبد ورقة من <b>الكومة</b>، ومن بعد كتلوح ورقة فـ<b>القاع</b>.</li>
+  <li>أول ورقة لوحها المفرّق فالقاع <b>حرّة</b>: اللي من بعدو يقدر يهزّها إلا بغا.</li>
   <li>من بعد، ورقة القاع ما كتتهزّش غير للي غادي يهبط بيها فنفس النوبة. وإلا، جبد من الكومة. إلا هزّيتيها وما قديتيش، رجّعها وجبد من الكومة.</li>
   <li>إلا مازال ما هبطتي: خاصك يكون عندك سويفي وتيرسي واجدين بلا ورقة القاع، وتدخّل ورقة القاع فتركيبة أخرى تهبطها معاهم.</li>
   <li>إلا هبطتي من قبل: كتهزّها باش تلصقها فتركيبة، ولا تهبط بيها تركيبة جديدة فنفس النوبة.</li></ul>
@@ -2610,16 +2652,16 @@ function showRulesDz(st) {
   <h3>أول هبطة</h3>
   <ul><li>كتهبط مرة وحدة تركيبات فيهم <b>${needWords(st)} على الأقل</b>، ومجموعهم <b>${st.openingPoints} ولا كثر${st.jokerCountsOpen ? '' : ' بلا جوكر'}</b>.</li>
   <li>الحساب: من 2 حتى 10 بقيمتهم، وJ وQ وK بعشرة. اللاص بعشرة فالتيرسي (A A A = 30، وA A A A = 40)، وبعشرة إلا جا من بعد K (Q K A = 30)، وبواحد غير فـ A 2 3 (= 6).</li>
-  <li>الجوكر كياخذ قيمة الورقة اللي كيعوّض${st.jokerCountsOpen ? '، وكيتحسب فنقط الهبطة.' : `، ولكن عمرو ما كيتحسب فالـ${st.openingPoints}.`}</li>
-  <li>اللي هبط من بعد شي واحد فنفس الطرح، خاصو يهبط <b>بكثر</b> من الهبطة اللي قبلو (إلا هبط الأول بـ75، اللي من بعدو خاصو 76 على الأقل).</li></ul>
+  <li>الجوكر كياخذ قيمة الورقة اللي كيعوّض${st.jokerCountsOpen ? '، وكيتحسب فنقط الهبطة.' : `. السويفي والتيرسي والـ${st.openingPoints} خاصهم يكونو بلا جوكر. ملي كتوصلهم، تقدر تزيد فنفس الهبطة تركيبة فيها الجوكر، والنقط ديالها كتزاد فالمجموع.`}</li>
+  <li>اللي هبط من بعد شي واحد فنفس الطرح، خاصو المجموع ديالو${st.jokerCountsOpen ? '' : ' (بالجوكر)'} يكون <b>كثر</b> من الهبطة اللي قبلو (إلا هبط الأول بـ98، اللي من بعدو خاصو 99 على الأقل).</li></ul>
   <h3>من بعد الهبطة</h3>
   <ul><li>كتهبط تركيبات جداد بلا حد أدنى.</li>
   <li>${st.addToOthers ? 'كتلصق الورق فالتركيبات ديالك وفالتركيبات ديال الآخرين.' : 'كتلصق الورق فالتركيبات ديالك غير.'}</li>
   ${st.jokerSwap ? '<li>تقدر تهزّ جوكر من الطابلة إلا حطّيتي فبلاصتو الورقة الحقيقية اللي كيعوّض.</li>' : ''}
-  <li>خاصك ديما تبقى عندك ورقة فيدك باش تلوّحها فالقاع.</li></ul>
+  <li>خاصك ديما تبقى عندك ورقة فيدك باش تلوحها فالقاع.</li></ul>
   <h3>السدّة والحساب</h3>
   <ul><li>اللي هبّط الورق ديالو كامل وسدّ بآخر ورقة فالقاع، كيربح الطرح وما كياخذ والو.</li>
-  <li>الورقة اللي كتسدّ بيها كتلوّحها مقلوبة فالقاع، غير الجوكر كيبقى باين.</li>
+  <li>الورقة اللي كتسدّ بيها كتلوحها مقلوبة فالقاع، غير الجوكر كيبقى باين.</li>
   <li>كل واحد آخر كياخذ عقوبة: ${st.cardPenalty} على كل ورقة بقات فيدو، و${st.jokerPenalty} على كل جوكر (14 ورقة = 140).</li>
   <li>إلا سدّ الرابح <b>بالجوكر</b>، العقوبة كتضاعف: 20 على كل ورقة (14 ورقة = 280).</li>
   <li>العقوبات كيتجمعو طرح من بعد طرح (الرول). اللي وصل <b>${st.limit}</b> كيخرج، واللي بقى اللخر هو اللي ربح اللعبة.</li></ul>
@@ -2633,9 +2675,9 @@ function showRulesDz(st) {
   <li>الجوكر اللي كيجيك كيبقى بوحدو فآخر يدك حتى تجرّو فين بغيتي.</li>
   <li>مستوى الحاسوب (ساهل، متوسط، صعيب) كتختارو فبداية كل لعبة.</li>
   <li>قبل أول هبطة، التركيبات كيتجمعو فالإطار الذهبي حتى تضغط «نزّل».</li>
-  <li>باش تلوّح: جرّ الورقة لفوق للطابلة ولا للقاع، ولا ختارها وضغط على القاع.</li>
+  <li>باش تلوح: جرّ الورقة لفوق للطابلة ولا للقاع، ولا ختارها وضغط على القاع.</li>
   <li>باش تلصق: جرّ الورقة لتركيبة فالطابلة، ولا ختارها وضغط على التركيبة اللي كتضوي.</li>
-  <li>ضغط على شي لاعب باش تشوف شنو هزّ من القاع فهاد الطرح وشنو لوّح.</li>
+  <li>ضغط على شي لاعب باش تشوف شنو هزّ من القاع فهاد الطرح وشنو لوح.</li>
   <li>الإحصائيات والشارات فالقائمة، وألوان الطابلة وظهر الورق فالإعدادات.</li></ul>
   <div class="row"><button class="btn" data-x="">فهمت</button></div>`, null, true);
 }
@@ -3085,7 +3127,7 @@ async function hostApply(i, a) {
     } else if (a.t === 'returnDiscard') { say(who(i) + vb(i, 'ret')); render(); }
     else if (a.t === 'layMelds') {
       for (let m = n0; m < S.table.length; m++) popMelds.add(m);
-      const opPts = E.openingInfo(S.table.slice(n0), S.settings).points;
+      const opPts = E.openingInfo(S.table.slice(n0), S.settings).total;
       say(who(i) + (wasOpen ? vb(i, 'lay') : vb(i, 'open') + ' بـ ' + opPts + ' نقطة'));
       if (!wasOpen) toast(S.players[i].name + ' ' + vb(i, 'open') + ' ' + opPts, true);
       render(); snd('meld');
