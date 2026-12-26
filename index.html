@@ -2489,7 +2489,7 @@ function showScores() {
 }
 
 // a problem report: the player writes it, and their own mail app sends it to the game's author
-const APP_VER = '2.0', REPORT_TO = '';
+const APP_VER = '2.1', REPORT_TO = '';
 function showReport(draft) {
   modal(`<h2>${T('صيفط شكاية', 'أرسل شكوى')}</h2>
     <p class="note">${T('كتب شنو وقع ليك، ومن بعد «صيفط» كتحل ليك الإيميل ديالك والميساج واجد.', 'اكتب ما حدث، ثم «أرسل» يفتح بريدك والرسالة جاهزة.')}</p>
@@ -2979,7 +2979,7 @@ function hostCreate(n, resume) {
 }
 function hostMeta() { try { localStorage.setItem('rami.host', JSON.stringify({ code: NET.code, seats: NET.seats.map(s => ({ kind: s.kind, nick: s.nick, cid: s.cid })) })); } catch (e) {} }
 function seatOf(cid) { return NET.seats.findIndex(s => s.kind === 'friend' && s.cid === cid); }
-function lobbyInfo() { return { t: 'lobby', n: NET.seats.length, started: NET.started, seats: NET.seats.map(s => ({ kind: s.kind, nick: s.nick || '', on: s.kind !== 'friend' || !!s.on })) }; }
+function lobbyInfo() { return { t: 'lobby', n: NET.seats.length, started: NET.started, ver: APP_VER, seats: NET.seats.map(s => ({ kind: s.kind, nick: s.nick || '', on: s.kind !== 'friend' || !!s.on, ver: s.kind === 'me' ? APP_VER : s.ver || '' })) }; }
 function hostLobbyAll() { const L0 = lobbyInfo(); NET.seats.forEach(s => { if (s.kind === 'friend') netSend(s.cid, Object.assign({}, L0, { seat: seatOf(s.cid) })); }); }
 function hostMsg(msg) {
   const now = Date.now();
@@ -2987,7 +2987,7 @@ function hostMsg(msg) {
     let k = seatOf(msg.f);
     if (k < 0 && !NET.started) { k = NET.seats.findIndex(s => s.kind === 'ai'); if (k >= 0) NET.seats[k] = { kind: 'friend', cid: msg.f }; }
     if (k < 0) { netSend(msg.f, { t: 'full' }); return; }
-    const s = NET.seats[k]; s.nick = String(msg.nick || '').slice(0, 14) || T('صاحبي', 'صديق'); s.on = true; s.last = now;
+    const s = NET.seats[k]; s.nick = String(msg.nick || '').slice(0, 14) || T('صاحبي', 'صديق'); s.on = true; s.last = now; s.ver = String(msg.ver || '').slice(0, 8);
     if (NET.started && S && S.players[k]) {
       S.players[k].nick = S.players[k].name = s.nick;
       hostOnline(k, true);
@@ -3155,7 +3155,7 @@ function clientJoin(code, resume) {
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   try { localStorage.setItem('rami.join', JSON.stringify({ code })); } catch (e) {}
   netOpen(code, NET.cid).then(() => {
-    const hello = () => netSend('h', { t: 'hello', nick: nickOf() });
+    const hello = () => netSend('h', { t: 'hello', nick: nickOf(), ver: APP_VER });
     let tries = 0;
     const tryHello = () => { if (NET.role !== 'client' || NET.started || NET.welcomed) return; hello(); if (++tries === 4 && !resume) netUi('nohost'); NET.timers.push(setTimeout(tryHello, 2500)); };
     NET.welcomed = false;
@@ -3175,6 +3175,7 @@ function clientMsg(msg) {
   if (msg.t === 'welcome' || msg.t === 'lobby') {
     if (msg.t === 'welcome') setTimeout(rtcStart, 300);
     NET.welcomed = true; NET.seat = msg.seat; NET.lobby = msg;
+    if (msg.ver && msg.ver !== APP_VER) swUpdateSoon();   // the table runs another version: fetch the newest
     if (!msg.started && !NET.started) showWait();
   } else if (msg.t === 'full') { netClose(); localStorage.removeItem('rami.join'); modal(`<h2>${T('الطابلة عامرة', 'الطاولة ممتلئة')}</h2><p>${T('ما بقاتش بلاصة خاوية، ولا اللعب بدا.', 'لم يبق مكان فارغ، أو بدأ اللعب.')}</p><div class="row"><button class="btn" data-x="">${T('واخا', 'حسنا')}</button></div>`, () => backToSolo(), true); }
   else if (msg.t === 'st') { if (msg.seq > NET.seq || NET.needFull) { NET.needFull = false; NET.seq = msg.seq; NET.lastV = clone(msg.v); NET.lat = Date.now() - (msg.ts || Date.now()); NET.q.push(msg.v); clientRun(); } }
@@ -3361,7 +3362,8 @@ function askCode() {
 function seatList(seats, mine) {
   return '<ul class="seats">' + seats.map((s, i) => {
     const nm = s.kind === 'me' ? esc(s.nick || '') + ' · ' + T('مول الطابلة', 'صاحب الطاولة') : s.kind === 'friend' ? esc(s.nick || '') + (s.on === false ? ' · ' + T('تقطع', 'منقطع') : '') : T('بلاصة خاوية: يلعب فيها الروبو', 'مقعد فارغ: يلعب فيه الحاسوب');
-    return `<li class="${s.kind}${i === mine ? ' me' : ''}">${nm}${i === mine ? ' · ' + T('نتا', 'أنت') : ''}</li>`;
+    const hv = (seats[0] && seats[0].ver) || APP_VER, old = s.kind === 'friend' && s.ver && s.ver !== hv;
+    return `<li class="${s.kind}${i === mine ? ' me' : ''}">${nm}${i === mine ? ' · ' + T('نتا', 'أنت') : ''}${old ? ` <span class="lose">· ${T('خاصو يحدّث اللعبة', 'عليه تحديث اللعبة')}</span>` : ''}</li>`;
   }).join('') + '</ul>';
 }
 function showLobby() {
@@ -3720,6 +3722,21 @@ function resumeHost(hostRes) {
   return true;
 }
 const resumeLabel = g => T('كمّل اللعبة مع الصحاب', 'أكمل اللعبة مع الأصدقاء') + `<br><small>${esc((g.names || []).join('، '))}</small>`;
+/* ---------- keeping the web version current ----------
+ * The site's new version downloads in the background; the page switches to it at a calm moment
+ * (between rounds, on the first screen, or while the app is in the background), never mid-move.
+ * Every move is saved, so the game goes on exactly where it was. */
+let swPending = false;
+const swCalm = () => !S || S.phase === 'roundEnd' || S.phase === 'gameOver' || document.hidden;
+function swTryReload() { if (swPending && swCalm() && !busy && !dealing) { swPending = false; try { save(); } catch (e) {} location.reload(); } }
+function swUpdateSoon() { try { navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {}); } catch (e) {} }
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  let had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { swPending = true; swTryReload(); } had = true; });
+  setTimeout(swUpdateSoon, 4000); setInterval(swUpdateSoon, 20 * 60000);
+  setInterval(swTryReload, 3000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) swTryReload(); else swUpdateSoon(); });
+}
 /* ---------- boot ---------- */
 function start(data) {
   try { const p0 = JSON.parse(localStorage.getItem('rami.prefs') || 'null'); if (p0 && p0.cardSize) prefs.cardSize = p0.cardSize; } catch (e) {}
