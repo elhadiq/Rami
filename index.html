@@ -121,6 +121,14 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
 .btn.go{background:var(--ok);color:#06301c}
 .btn.red{background:var(--red);color:#fff}
 .btn:disabled,.btn[data-off]{opacity:.33}
+#bChat{position:relative}#bChat.dot::after{content:'';position:absolute;top:3px;right:3px;width:9px;height:9px;border-radius:50%;background:#e74c3c;border:2px solid #fff}
+.chatb{position:fixed;z-index:9;pointer-events:none;max-width:220px;background:#fff;color:#1d1d1d;border-radius:14px;padding:4px 11px;font:700 14px/1.35 Cairo,sans-serif;box-shadow:0 3px 10px #0006;animation:chatb 3.8s forwards;overflow-wrap:anywhere}
+@keyframes chatb{0%{opacity:0;transform:scale(.7)}8%{opacity:1;transform:scale(1)}85%{opacity:1}100%{opacity:0}}
+.chatlog{max-height:120px;overflow-y:auto;text-align:right;font-size:13.5px;background:#0000000d;border-radius:10px;padding:4px 8px;margin-bottom:6px;overflow-wrap:anywhere}
+.chatlog .cl{padding:2px 0}.chatlog .cl b{color:#0b4a33}.chatlog .cl.me b{color:#8a5a00}
+.qrow{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin:4px 0}.qrow .btn{height:34px;min-width:0;padding:0 10px;font-size:13px}.qrow.emo .btn{font-size:20px;padding:0 8px}
+.chatin input{flex:1;min-width:0;height:36px;border-radius:10px;border:1px solid #0003;padding:0 10px;font:15px Cairo,sans-serif}
+.prow{align-items:center}.prow span{flex:1;text-align:right;font-weight:700}.prow .btn{height:32px;min-width:0;font-size:12.5px;padding:0 10px}
 .btn{transition:transform .08s,filter .08s}.btn:not([data-off]):not(:disabled):active{transform:scale(.94);filter:brightness(1.35)}
 .btn.nope{animation:nope .28s}@keyframes nope{0%,100%{translate:0}25%{translate:-4px 0}75%{translate:4px 0}}
 .btn:focus-visible,.ib:focus-visible,.pile:focus-visible{outline:3px solid #fff;outline-offset:2px}
@@ -312,6 +320,7 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
     <button class="ib" id="bMenu" aria-label="القائمة">☰</button>
     <h1>الرامي</h1>
     <small id="roundLbl"></small>
+    <button class="ib" id="bChat" aria-label="الشات" style="display:none">💬</button>
     <button class="ib" id="bSound" aria-label="الصوت">♪</button>
     <button class="ib" id="bScore">النقاط</button>
   </header>
@@ -1620,6 +1629,7 @@ function render(dealt) {
   $('bScore').textContent = L('النقاط');
   $('rotMsg').textContent = L('أدر الهاتف بالعرض لتلعب براحة'); $('bPortrait').textContent = L('العب عموديا');
   $('bSound').className = 'ib' + (prefs.sound ? '' : ' off');
+  $('bChat').style.display = NET.role && S.net && S.players.filter(p => p.cid).length > 1 ? '' : 'none';
   const st = seats();
   const prevCnt = {}; document.querySelectorAll('.opp').forEach(o => prevCnt[o.dataset.i] = o.querySelector('.cnt') && o.querySelector('.cnt').textContent);
   $('oL').innerHTML = st.L ? L(oppHTML(st.L, 'v')) : '';
@@ -2646,6 +2656,7 @@ document.addEventListener('click', e => {
   const x = t.closest('[data-x]'); if (x && $('modal').contains(x)) { closeModal(x.dataset.x); return; }
   if (t === $('modal')) return;
   if (t.closest('#bMenu')) return showMenu();
+  if (t.closest('#bChat')) return showChat();
   if (t.closest('#bScore')) return showScores();
   if (t.closest('#bSound')) { prefs.sound = !prefs.sound; save(); render(); snd('tick'); return; }
   if (t.closest('#pStock')) return onStock();
@@ -2951,6 +2962,7 @@ function hostMsg(msg) {
   if (msg.t === 'ping') { if (NET.started && (msg.seq || 0) < NET.seq) netPushNow(k); }
   else if (msg.t === 'rtc' && msg.kind === 'offer') rtcAnswer(msg.f, msg.sdp);
   else if (msg.t === 'act') { NET.hq.push({ k, a: msg.a }); hostRun(); }
+  else if (msg.t === 'chat') hostChat(k, msg);
   else if (msg.t === 'bye') {
     if (!NET.started) { NET.seats[k] = { kind: 'ai' }; hostLobbyAll(); if ($('box').querySelector('.lobby')) showLobby(); }
     else { s.on = false; s.last = 0; hostOnline(k, false); }
@@ -3116,6 +3128,7 @@ function clientJoin(code, resume) {
   });
 }
 function clientMsg(msg) {
+  if (msg.t === 'chat') return chatIn(msg);
   NET.hostLast = Date.now(); if (NET.hostGone) { NET.hostGone = false; renderMsg(); }
   if (msg.t === 'welcome' || msg.t === 'lobby') {
     if (msg.t === 'welcome') setTimeout(rtcStart, 300);
@@ -3344,7 +3357,7 @@ function showWait() {
 try {
   if (localStorage.getItem('rami.test')) window.__rami = {
     get S() { return S; }, NET, HX, act, AI, E, clone, onStock, onDisc, onDiscard, onOpen, onCard, onMeld, onTableMeld, closeModal, hostCreate, clientJoin, netNewGame, nextRound, myTurn, render, save,
-    netPause, resumeSaved, savedGame, netLeave,    setSel: v => { sel = new Set(v); }, get sel() { return sel; }, get staged() { return staged; }, propose, castVote, signed, get props() { return NET.props; }, get toastText() { return $('toast').innerText; }, get busy() { return busy; }, get dealing() { return dealing; }, get redealing() { return redealing; }, get qlen() { return NET.q.length + NET.hq.length; }
+    netPause, resumeSaved, savedGame, netLeave, chatSend, showChat, get chat() { return NET.chat; },    setSel: v => { sel = new Set(v); }, get sel() { return sel; }, get staged() { return staged; }, propose, castVote, signed, get props() { return NET.props; }, get toastText() { return $('toast').innerText; }, get busy() { return busy; }, get dealing() { return dealing; }, get redealing() { return redealing; }, get qlen() { return NET.q.length + NET.hq.length; }
   };
   if (localStorage.getItem('rami.test')) window.__send = m => { m.m = rid(); const t = NET.all; sendChain = sendChain.then(() => seal(m)).then(u8 => NET.conns.forEach(c => c.pub(t, u8))); };
 } catch (e) {}
@@ -3511,6 +3524,96 @@ function renderVote() {
     `<div class="row"><button class="btn" data-v="1" data-pid="${p.pid}">${T('موافق', 'موافق')}</button><button class="btn alt" data-v="0" data-pid="${p.pid}">${T('ما موافقش', 'غير موافق')}</button></div>`}`;
 }
 setInterval(() => { if (Object.keys(NET.props).length) renderVote(); }, 1000);
+
+/* ---------- chat between friends at the table ----------
+ * Quick phrases, emojis or a short text. A message goes to the host, which passes it to everyone
+ * (at most one every 1.2 s per player). It shows as a bubble by the sender for a few seconds and
+ * stays in the chat list. Each phone can mute the chat, mute one player, or block a player
+ * (blocked players stay blocked in later games too). Nothing of this touches the game itself. */
+const CHAT_Q = ['لعب بسرعة', 'مزيان!', 'صبر شوية', 'سمح ليا', 'براڤو', 'زهر هادا', 'يالاه نكملو', 'ههههه'];
+const CHAT_E = ['😂', '👍', '😮', '😡', '🙏', '🔥', '😢', '👏'];
+NET.chat = []; NET.chatLast = {}; NET.chatMuted = new Set(); NET.chatUnread = 0;
+const chatBlocked = () => { try { return JSON.parse(localStorage.getItem('rami.blocked') || '[]'); } catch (e) { return []; } };
+const chatOff = () => !!localStorage.getItem('rami.chatoff');
+const chatClean = v => String(v || '').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+function chatSend(text) {
+  const v = chatClean(text); if (!v || !NET.role || !S || !S.net) return;
+  const now = Date.now(); if (now - (NET.chatMine || 0) < 1200) return; NET.chatMine = now;
+  chatShow(0, v, NET.cid, true);
+  if (NET.role === 'host') hostChat(0, { v }); else netSend('h', { t: 'chat', v });
+}
+function hostChat(k, m) {
+  const v = chatClean(m.v), now = Date.now(); if (!v) return;
+  if (k !== 0) { if (now - (NET.chatLast[k] || 0) < 1100) return; NET.chatLast[k] = now; }
+  const cid = k === 0 ? NET.cid : (NET.seats[k] && NET.seats[k].cid);
+  NET.seats.forEach((s, j) => { if (s.kind === 'friend' && j !== k) netSend(s.cid, { t: 'chat', s: k, c: cid, v }); });
+  if (k !== 0) chatShow(k, v, cid);
+}
+function chatIn(m) {   // on a friend's phone: a message the host passed on
+  if (!S || !S.players) return;
+  const n = S.players.length, i = ((+m.s - NET.seat) % n + n) % n;
+  if (i === 0) return;
+  chatShow(i, chatClean(m.v), m.c);
+}
+function chatShow(i, v, cid, mine) {
+  if (!v || (cid && chatBlocked().includes(cid))) return;
+  const p = S && S.players[i]; const name = i === 0 ? T('نتا', 'أنت') : (p ? p.name : '');
+  NET.chat.push({ i, name, v, cid, t: Date.now() }); if (NET.chat.length > 40) NET.chat.shift();
+  const quiet = chatOff() || (cid && NET.chatMuted.has(cid));
+  if (!mine && !$('modal').classList.contains('on')) { NET.chatUnread++; chatDot(); }
+  const lg = $('modal').classList.contains('on') && $('box').querySelector('.chatlog');
+  if (lg) {   // the chat is open: add the line there, without disturbing what is being typed
+    const d = document.createElement('div'); d.className = 'cl' + (i === 0 ? ' me' : ''); d.innerHTML = `<b>${esc(name)}</b> ${esc(v)}`;
+    const empty = lg.querySelector('.note'); if (empty) empty.remove();
+    lg.appendChild(d); lg.scrollTop = lg.scrollHeight; if (!mine) NET.chatUnread = 0, chatDot(); return;
+  }
+  if (quiet && !mine) return;
+  chatBubble(i, v);
+  if (!mine) snd('tick');
+}
+function chatDot() { const b = $('bChat'); if (b) b.classList.toggle('dot', NET.chatUnread > 0); }
+function chatBubble(i, v) {
+  const a = i === 0 ? $('handbox') : document.querySelector(`.opp[data-i="${i}"] .av`) || document.querySelector(`.opp[data-i="${i}"]`);
+  if (!a) return;
+  const r = a.getBoundingClientRect(), b = document.createElement('div');
+  b.className = 'chatb'; b.textContent = v; document.body.appendChild(b);
+  const w = b.offsetWidth, h = b.offsetHeight;
+  let x = i === 0 ? r.left + 70 : r.left + r.width / 2 - w / 2, y = i === 0 ? r.top - h - 6 : r.bottom + 6;
+  if (y + h > innerHeight - 4) y = r.top - h - 6;
+  x = Math.max(4, Math.min(innerWidth - w - 4, x)); y = Math.max(4, y);
+  b.style.left = x + 'px'; b.style.top = y + 'px';
+  setTimeout(() => b.remove(), 3800);
+}
+function showChat() {
+  NET.chatUnread = 0; chatDot();
+  const bl = chatBlocked(), others = (S && S.players || []).map((p, i) => ({ p, i })).filter(x => x.i !== 0 && x.p.cid && x.p.cid !== NET.cid);
+  const log = NET.chat.length ? NET.chat.slice(-30).map(c => `<div class="cl${c.i === 0 ? ' me' : ''}"><b>${esc(c.name)}</b> ${esc(c.v)}</div>`).join('') : `<p class="note">${T('مازال ما كتب حتى واحد', 'لا رسائل بعد')}</p>`;
+  modal(`<h2>${T('الشات', 'الدردشة')}</h2>
+    <div class="chatlog">${log}</div>
+    <div class="qrow">${CHAT_Q.map((q, k) => `<button class="btn alt" data-x="q${k}">${esc(q)}</button>`).join('')}</div>
+    <div class="qrow emo">${CHAT_E.map((q, k) => `<button class="btn alt" data-x="e${k}">${q}</button>`).join('')}</div>
+    <div class="row chatin"><input id="cTxt" maxlength="120" placeholder="${T('كتب شي حاجة…', 'اكتب شيئا…')}" autocomplete="off"><button class="btn" data-x="send">${T('صيفط', 'أرسل')}</button></div>
+    ${others.length ? `<h3>${T('اللاعبين', 'اللاعبون')}</h3>` + others.map(x => {
+      const c = x.p.cid, isB = bl.includes(c), isM = NET.chatMuted.has(c);
+      return `<div class="row prow"><span>${esc(x.p.name)}</span>${isB ? '' : `<button class="btn alt" data-x="m:${c}">${isM ? T('رجّع الصوت', 'إلغاء الكتم') : T('سكّتو', 'اكتمه')}</button>`}<button class="btn alt" data-x="b:${c}">${isB ? T('حيّد البلوك', 'إلغاء الحظر') : T('بلوكيه', 'احظره')}</button></div>`;
+    }).join('') : ''}
+    <div class="row"><button class="btn alt" data-x="off">${chatOff() ? T('رجّع الشات', 'شغّل الدردشة') : T('سكّت الشات كامل', 'اكتم الدردشة كلها')}</button><button class="btn alt" data-x="">${T('سدّ', 'أغلق')}</button></div>`, x => {
+    if (!x) return;
+    if (x === 'send') { chatSend(NET.chatDraft || ''); NET.chatDraft = ''; return; }
+    if (x[0] === 'q') return chatSend(CHAT_Q[+x.slice(1)]);
+    if (x[0] === 'e' && x !== 'e') return chatSend(CHAT_E[+x.slice(1)]);
+    if (x === 'off') { try { chatOff() ? localStorage.removeItem('rami.chatoff') : localStorage.setItem('rami.chatoff', '1'); } catch (e) {} return showChat(); }
+    if (x.startsWith('m:')) { const c = x.slice(2); NET.chatMuted.has(c) ? NET.chatMuted.delete(c) : NET.chatMuted.add(c); return showChat(); }
+    if (x.startsWith('b:')) { const c = x.slice(2), b = chatBlocked(), k = b.indexOf(c); if (k >= 0) b.splice(k, 1); else b.push(c); try { localStorage.setItem('rami.blocked', JSON.stringify(b)); } catch (e) {} NET.chat = NET.chat.filter(m => !b.includes(m.cid)); return showChat(); }
+  }, true);
+  const inp = $('cTxt'), lg = $('box').querySelector('.chatlog');
+  if (lg) lg.scrollTop = lg.scrollHeight;
+  if (inp) {
+    inp.value = NET.chatDraft || '';
+    inp.addEventListener('input', () => { NET.chatDraft = inp.value; });
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); closeModal('send'); } });
+  }
+}
 
 /* ---------- turn clock (optional, chosen in the rules) ---------- */
 // the host (or this phone alone) keeps the time; a friend's phone only shows it
