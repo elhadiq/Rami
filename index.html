@@ -2402,11 +2402,11 @@ async function afterRound() {
     const w = S.players[S.winner];
     h += `<h2 style="margin-top:12px">${S.winner === 0 ? 'مبروك! ربحتَ اللعبة' : 'انتهت اللعبة: الفائز ' + esc(w ? w.name : '')}</h2>`;
     if (NET.role === 'client') modal(`<div class="row stick"><button class="btn alt" data-x="">إغلاق</button><button class="btn alt" data-x="leave">${T('خرج من الطابلة', 'اخرج من الطاولة')}</button></div><p class="note">${T('مول الطابلة هو اللي كيبدا لعبة جديدة.', 'صاحب الطاولة هو من يبدأ لعبة جديدة.')}</p>` + h, x => { if (x === 'leave') netLeave(); });
-    else modal('<div class="row stick"><button class="btn" data-x="new">لعبة جديدة</button><button class="btn alt" data-x="">إغلاق</button></div>' + h, x => { if (x === 'new') { if (NET.role === 'host') netNewGame(); else askPlayers(); } });
+    else modal(`<div class="row stick"><button class="btn" data-x="new">لعبة جديدة</button><button class="btn alt" data-x="sheet">${T('ورقة النقاط', 'ورقة النقاط')}</button><button class="btn alt" data-x="">إغلاق</button></div>` + h, x => { if (x === 'new') { if (NET.role === 'host') netNewGame(); else askPlayers(); } else if (x === 'sheet') showScores(); });
   } else if (NET.role === 'client') {
-    modal(`<div class="row stick"><p class="note">${T('تسنّى مول الطابلة يبدا الطرح الجاي…', 'انتظر صاحب الطاولة ليبدأ الطرح التالي…')}</p></div>` + h + '<div class="row"><button class="btn alt" data-x="">إغلاق</button></div>');
+    modal(`<div class="row stick"><p class="note">${T('تسنّى مول الطابلة يبدا الطرح الجاي…', 'انتظر صاحب الطاولة ليبدأ الطرح التالي…')}</p><button class="btn alt" data-x="sheet">${T('ورقة النقاط', 'ورقة النقاط')}</button></div>` + h + '<div class="row"><button class="btn alt" data-x="">إغلاق</button></div>', x => { if (x === 'sheet') showScores(); });
   } else {
-    modal('<div class="row stick"><button class="btn" data-x="next">الطرح التالي</button></div>' + h, x => { if (x === 'next') nextRound(); });
+    modal(`<div class="row stick"><button class="btn" data-x="next">الطرح التالي</button><button class="btn alt" data-x="sheet">${T('ورقة النقاط', 'ورقة النقاط')}</button></div>` + h, x => { if (x === 'next') nextRound(); else if (x === 'sheet') showScores(); });
   }
 }
 function nextRound() {
@@ -2453,7 +2453,8 @@ function showScores() {
   let rows = '';
   for (let k = 0; k < rounds; k++) rows += `<tr><td>${k + 1}</td>${ps.map(p => `<td>${p.history[k] === null || p.history[k] === undefined ? '–' : p.history[k] === 0 ? '0' : '+' + p.history[k]}</td>`).join('')}</tr>`;
   modal(`<h2>جدول النقاط (الرول)</h2><div class="scroll"><table><tr><th>الطرح</th>${ps.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr>${rows || ''}
-    <tr><th>المجموع</th>${ps.map(p => `<th>${p.total}${p.out ? '<br><span class="lose">أُقصي</span>' : ''}</th>`).join('')}</tr></table></div>
+    <tr><th>المجموع</th>${ps.map(p => `<th>${p.total}${p.out ? '<br><span class="lose">أُقصي</span>' : ''}</th>`).join('')}</tr>
+    <tr><td>${T('باقي لـ', 'باقٍ حتى')} ${S.settings.limit}</td>${ps.map(p => `<td>${p.out ? '–' : Math.max(0, S.settings.limit - p.total)}</td>`).join('')}</tr></table></div>
     <p class="note">العقوبة تُجمع طرحا بعد طرح. من يبلغ ${S.settings.limit} يُقصى، وآخر من يبقى يربح.</p><div class="row"><button class="btn" data-x="">إغلاق</button></div>`);
 }
 
@@ -3275,6 +3276,24 @@ function askNetSize() {
     <div class="row"><button class="btn big" data-x="2">2</button><button class="btn big" data-x="3">3</button><button class="btn big" data-x="4">4</button></div>
     <div class="row"><button class="btn alt" data-x="">${T('رجوع', 'رجوع')}</button></div>`, x => { if (x) hostCreate(+x); else showFriends(); }, true);
 }
+function roomFromLink() {
+  try {
+    const m = /[?&]room=([A-Za-z0-9]{5})\b/.exec(location.search || '');
+    if (!m) return '';
+    history.replaceState(null, '', location.pathname);   // a reload does not join again
+    return m[1].toUpperCase();
+  } catch (e) { return ''; }
+}
+function joinFromLink(code, after) {
+  modal(`<h2>${T('صاحبك عيّط ليك تلعبو الرامي', 'صديقك يدعوك للعب الرامي')}</h2><div class="code" dir="ltr">${code}</div>
+    <label class="fld">${T('سميتك', 'اسمك')} <input id="nNick" maxlength="14" value="${esc(prefs.nick || '')}" placeholder="${T('سميتك', 'اسمك')}"></label>
+    <div class="row"><button class="btn big pri" data-x="go">${T('دخل للطابلة', 'ادخل إلى الطاولة')}</button><button class="btn alt" data-x="">${T('لا، من بعد', 'لا، لاحقا')}</button></div>
+    ${/Android/i.test(navigator.userAgent) && !window.RamiApp && /^https?:$/.test(location.protocol) ? `<div class="row"><button class="btn alt" data-x="app">${T('عندي التطبيق: حلّ تما', 'لدي التطبيق: افتح فيه')}</button></div>` : ''}`, x => {
+    const nk = $('nNick') && $('nNick').value.trim(); if (nk) { prefs.nick = nk.slice(0, 14); save(); }
+    if (x === 'app') { location.href = 'intent://join/' + code + '#Intent;scheme=rami;package=org.rami.game;S.browser_fallback_url=' + encodeURIComponent(location.origin + location.pathname + '?room=' + code) + ';end'; return; }
+    if (x === 'go') clientJoin(code); else after();
+  }, true);
+}
 function askCode() {
   modal(`<h2>${T('دخل الكود', 'أدخل الرمز')}</h2><input id="nCode" class="code-in" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" dir="ltr">
     <div class="row"><button class="btn" data-x="go">${T('دخل', 'ادخل')}</button><button class="btn alt" data-x="">${T('رجوع', 'رجوع')}</button></div>`, x => {
@@ -3294,7 +3313,7 @@ function showLobby() {
   modal(`<div class="lobby"><h2>${T('الطابلة ديالك', 'طاولتك')}</h2><p>${T('عطي هاد الكود لصحابك:', 'أعط هذا الرمز لأصدقائك:')}</p>
     <div class="code" dir="ltr">${NET.code}</div>${netLine()}
     ${seatList(NET.seats.map(s => Object.assign({}, s)), 0)}
-    <div class="row"><button class="btn" data-x="go">${friends ? T('بدا اللعب', 'ابدأ اللعب') : T('بدا مع الروبو', 'ابدأ مع الحاسوب')}</button><button class="btn alt" data-x="share">${T('صيفط الكود', 'أرسل الرمز')}</button></div>
+    <div class="row"><button class="btn" data-x="go">${friends ? T('بدا اللعب', 'ابدأ اللعب') : T('بدا مع الروبو', 'ابدأ مع الحاسوب')}</button><button class="btn alt" data-x="share">${T('صيفط الدعوة', 'أرسل الدعوة')}</button></div>
     <div class="row"><button class="btn alt" data-x="cancel">${T('سدّ الطابلة', 'أغلق الطاولة')}</button></div></div>`, x => {
     if (x === 'go') netNewGame();
     else if (x === 'share') { shareCode(); showLobby(); }
@@ -3302,10 +3321,17 @@ function showLobby() {
     else showLobby();
   }, true);
 }
+// the link a friend taps to land straight on this table (the web version; the code still works in the app)
+function inviteLink() {
+  const base = /^https?:$/.test(location.protocol) && /github\.io$/.test(location.hostname) ? location.origin + location.pathname : 'https://elhadiq.github.io/Rami/';
+  return base + '?room=' + NET.code;
+}
 function shareCode() {
-  const t = T('أجي نلعبو الرامي! حلّ اللعبة، «لعب مع الصحاب»، ودخل الكود: ', 'تعال نلعب الرامي! افتح اللعبة، «العب مع الأصدقاء»، وأدخل الرمز: ') + NET.code;
+  const t = T('أجي نلعبو الرامي! دخل من هنا: ', 'تعال نلعب الرامي! ادخل من هنا: ') + inviteLink() + '\n' + T('ولا حلّ اللعبة، «لعب مع الصحاب»، ودخل الكود: ', 'أو افتح اللعبة، «العب مع الأصدقاء»، وأدخل الرمز: ') + NET.code;
+  try { if (window.RamiApp && RamiApp.share) { RamiApp.share(t); return; } } catch (e) {}   // the Android app: the phone's share sheet
   try { if (navigator.share) { navigator.share({ text: t }).catch(() => {}); return; } } catch (e) {}
-  try { navigator.clipboard.writeText(t); toast(T('تكوبيا الكود', 'نُسخ الرمز'), true); } catch (e) {}
+  try { navigator.clipboard.writeText(t).then(() => toast(T('تكوبيات الدعوة', 'نُسخت الدعوة'), true), () => { window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank'); }); return; } catch (e) {}
+  window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
 }
 function showWait() {
   const L0 = NET.lobby;
@@ -3559,6 +3585,12 @@ function start(data) {
   // a friends' table that was open when the app closed: open it again
   let hostRes = null, joinRes = null;
   try { hostRes = JSON.parse(localStorage.getItem('rami.host') || 'null'); joinRes = JSON.parse(localStorage.getItem('rami.join') || 'null'); } catch (e) {}
+  const linkRoom = roomFromLink();
+  if (linkRoom && !(hostRes && hostRes.code === linkRoom) && !(joinRes && joinRes.code === linkRoom)) {
+    // opened from a friend's invite: the solo game (if any) waits behind the invitation
+    if (saved && saved.phase && !saved.net) { S = saved; S.deadline = null; S.tkey = null; render(); }
+    return joinFromLink(linkRoom, () => { if (S && S.phase) { if (S.phase === 'roundEnd' || S.phase === 'gameOver') afterRound(); else kick(); } else askPlayers(true); });
+  }
   if (hostRes && hostRes.code) {
     if (resumeHost(hostRes)) return;
     try { localStorage.removeItem('rami.host'); } catch (e) {}
