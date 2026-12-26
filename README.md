@@ -15,3 +15,7 @@
 http://svg-cards.sourceforge.net
 
 الخط Cairo (The Cairo Project Authors) داخل فالصفحة، تحت الرخصة SIL Open Font License 1.1: [OFL-Cairo.txt](OFL-Cairo.txt)
+
+## تطبيق أندرويد
+
+التطبيق كاين فالموقع: ☰ ثم «نزّل التطبيق (أندرويد)»، ولا مباشرة [download/rami.apk](https://elhadiq.github.io/Rami/download/rami.apk). كيتحدّث مع كل نسخة ديال الموقع.

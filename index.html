@@ -122,7 +122,7 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
 .btn.red{background:var(--red);color:#fff}
 .btn:disabled,.btn[data-off]{opacity:.33}
 textarea.rep{width:100%;box-sizing:border-box;border-radius:10px;border:1px solid #0003;padding:8px;font:15px/1.4 Cairo,sans-serif;resize:none;user-select:text;-webkit-user-select:text}
-#bChat{position:relative}#bChat.dot::after{content:'';position:absolute;top:3px;right:3px;width:9px;height:9px;border-radius:50%;background:#e74c3c;border:2px solid #fff}
+#bChat{position:relative;min-width:72px;padding:0 10px;background:#f2c14e;color:#2c2000;font-weight:900;font-size:14px;border:0}#bChat span{font:900 14px Cairo,sans-serif}#bChat.dot::after{content:'';position:absolute;top:3px;right:3px;width:9px;height:9px;border-radius:50%;background:#e74c3c;border:2px solid #fff}
 .chatb{position:fixed;z-index:9;pointer-events:none;max-width:220px;background:#fff;color:#1d1d1d;border-radius:14px;padding:4px 11px;font:700 14px/1.35 Cairo,sans-serif;box-shadow:0 3px 10px #0006;animation:chatb 3.8s forwards;overflow-wrap:anywhere}
 @keyframes chatb{0%{opacity:0;transform:scale(.7)}8%{opacity:1;transform:scale(1)}85%{opacity:1}100%{opacity:0}}
 .chatlog{max-height:120px;overflow-y:auto;text-align:right;font-size:13.5px;background:#0000000d;border-radius:10px;padding:4px 8px;margin-bottom:6px;overflow-wrap:anywhere}
@@ -179,7 +179,7 @@ textarea.rep{width:100%;box-sizing:border-box;border-radius:10px;border:1px soli
 .box select,.box input[type=number]{font:inherit;font-size:16px;padding:6px;border-radius:8px;border:1px solid #bbb;min-width:90px;background:#fff;color:#111}
 .box input[type=checkbox]{width:24px;height:24px}
 .row.stick{position:sticky;top:-16px;z-index:3;margin:-4px 0 8px;padding:12px 0 8px;background:inherit;box-shadow:0 8px 8px -8px #0003}
-.box .note{font-size:13px;color:#555}
+.box .note{font-size:13px;color:#555}.box .ver{margin:8px 0 0;text-align:center;font-size:12px;color:#888;direction:rtl}.box .verbad{background:#fde8e6;border:2px solid #c0392b;border-radius:10px;padding:8px 10px;color:#8b1a10;font-weight:700}
 .ioshint{background:#fff7dc;border:1px solid #f2c14e;border-radius:12px;padding:6px 10px;margin:4px 0 8px;font-size:13.5px;line-height:1.45;text-align:right}
 .ioshint ol{margin:4px 0;padding-right:20px}.ioshint .btn{height:30px;min-width:0;font-size:12.5px;padding:0 12px}
 .hand-show{display:flex;flex-wrap:wrap;direction:ltr;gap:2px;justify-content:center;margin:2px 0 6px}
@@ -321,7 +321,7 @@ textarea.rep{width:100%;box-sizing:border-box;border-radius:10px;border:1px soli
     <button class="ib" id="bMenu" aria-label="القائمة">☰</button>
     <h1>الرامي</h1>
     <small id="roundLbl"></small>
-    <button class="ib" id="bChat" aria-label="الشات" style="display:none">💬</button>
+    <button class="ib" id="bChat" aria-label="الشات" style="display:none">💬 <span>شات</span></button>
     <button class="ib" id="bSound" aria-label="الصوت">♪</button>
     <button class="ib" id="bScore">النقاط</button>
   </header>
@@ -1543,7 +1543,7 @@ function askPlayers(first) {
     <p>كم لاعبا على الطاولة؟</p>
     <div class="row"><button class="btn big" data-x="2">لاعبان<br><small>أنت والحاسوب</small></button><button class="btn big" data-x="4">أربعة<br><small>أنت و3 لاعبين</small></button></div>
     <div class="row"><button class="btn alt" data-x="3">ثلاثة لاعبين</button><button class="btn alt" data-x="rules">${T('بدّل القوانين', 'غيّر القواعد')}</button><button class="btn alt" data-x="friends">${T('لعب مع الصحاب', 'العب مع الأصدقاء')}</button>${first ? '' : '<button class="btn alt" data-x="">إلغاء</button>'}</div>
-    <p class="note">${esc(rulesLine())}</p>`,
+    <p class="note">${esc(rulesLine())}</p><p class="ver">${T('النسخة', 'النسخة')} ${APP_VER}</p>`,
     x => { if (x === 'ioshint') { try { localStorage.setItem('rami.ioshint', '1'); } catch (e) {} return askPlayers(first); } if (x === 'resume') return resumeSaved() || askPlayers(first); if (x === 'rules') return showSettings(true, first); if (x === 'friends') return showFriends(); if (!x) return; prefs.opp = +x - 1; save(); newGame(); });
 }
 // the rules chosen in the settings (the classic ones unless changed)
@@ -2449,7 +2449,24 @@ function nextRound() {
 
 /* ---------- modals ---------- */
 let modalCb = null;
-function modal(html, cb, raw) { $('box').innerHTML = raw ? html : L(html); $('modal').className = 'on'; modalCb = cb || null; $('box').scrollTop = 0; countUp(); }
+function modal(html, cb, raw) { $('box').innerHTML = raw ? html : L(html); $('modal').className = 'on'; modalCb = cb || null; $('box').scrollTop = 0; countUp(); if (outsideBtn()) pushBackGuard(); }
+/* leaving a panel without hunting for its button: a tap outside it, or the phone's back button, does what its
+ * «رجوع / إلغاء / سدّ» button does (or what data-out on the panel names, e.g. settings keep what was changed).
+ * A panel with no such button (a decision that must be taken) stays open. */
+function outsideBtn() {
+  const box = $('box'); if (!$('modal').classList.contains('on')) return null;
+  const k = box.querySelector('[data-out]'), x = k ? k.dataset.out : null;
+  const b = x !== null ? box.querySelector(`[data-x="${x}"]`) : box.querySelector('[data-x=""]');
+  return b && b.offsetParent !== null ? b : null;
+}
+function modalOutside() { const b = outsideBtn(); if (!b) return false; closeModal(b.dataset.x); return true; }
+window.ramiBack = () => { if (!$('modal').classList.contains('on')) return false; modalOutside(); return true; };
+let backGuard = false;
+function pushBackGuard() { if (backGuard || !/^https?:$/.test(location.protocol)) return; try { history.pushState({ rami: 1 }, ''); backGuard = true; } catch (e) {} }
+addEventListener('popstate', () => { backGuard = false; if ($('modal').classList.contains('on') && !modalOutside()) pushBackGuard(); });
+{ let downOut = false;
+  $('modal').addEventListener('pointerdown', e => { downOut = e.target === $('modal'); });
+  $('modal').addEventListener('click', e => { if (e.target === $('modal') && downOut) modalOutside(); downOut = false; }); }
 // numbers in the score screen count up
 function countUp() {
   const els = [...document.querySelectorAll('#box .cu')]; if (!els.length || REDUCED) return;
@@ -2489,7 +2506,7 @@ function showScores() {
 }
 
 // a problem report: the player writes it, and their own mail app sends it to the game's author
-const APP_VER = '2.1', REPORT_TO = '';
+const APP_VER = '2.2', REPORT_TO = '';
 function showReport(draft) {
   modal(`<h2>${T('صيفط شكاية', 'أرسل شكوى')}</h2>
     <p class="note">${T('كتب شنو وقع ليك، ومن بعد «صيفط» كتحل ليك الإيميل ديالك والميساج واجد.', 'اكتب ما حدث، ثم «أرسل» يفتح بريدك والرسالة جاهزة.')}</p>
@@ -2509,6 +2526,15 @@ function showReport(draft) {
   }, true);
   const ta = $('rTxt'); if (ta) { ta.addEventListener('input', () => { NET.repDraft = ta.value; }); NET.repDraft = ta.value; }
 }
+// the Android app, offered on the web version (not inside the app itself, not on iPhone)
+const APK_URL = 'https://elhadiq.github.io/Rami/download/rami.apk';
+const canGetApk = () => !window.RamiApp && !/iPhone|iPad|iPod/.test(navigator.userAgent || '') && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function getApk() {
+  const a = document.createElement('a'); a.href = /^https?:$/.test(location.protocol) && !/claude/.test(location.hostname) ? 'download/rami.apk' : APK_URL; a.download = 'rami.apk'; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+  modal(`<h2>${T('التطبيق كيتنزّل', 'التطبيق يُحمَّل')}</h2><p>${T('ملي يسالي، حلّ «rami.apk» وثبّتو. التيليفون غادي يسولك واش تقبل تثبيت تطبيق من برا Google Play: قبل.', 'عند انتهاء التحميل، افتح «rami.apk» وثبّته. سيسألك الهاتف عن السماح بتثبيت تطبيق من خارج Google Play: اقبل.')}</p>
+    <p class="note">${T('اللعب ديالك فالموقع ما كيمشيش للتطبيق: كل واحد كيحفظ بوحدو.', 'لعبك في الموقع لا ينتقل إلى التطبيق: كل واحد يحفظ وحده.')}</p><div class="row"><button class="btn" data-x="">${T('واخا', 'حسنا')}</button></div>`, null, true);
+}
 function showMenu() {
   modal(`<h2>القائمة</h2><div class="row" style="flex-direction:column">
     <button class="btn" data-x="rules">قواعد اللعبة</button>
@@ -2521,16 +2547,30 @@ function showMenu() {
     ${NET.role && S && S.net && S.players.filter(p => p.cid).length > 1 ? `<button class="btn" data-x="propose">${T('اقترح تبديل القانون', 'اقترح تغيير قاعدة')}</button>` : ''}
     ${NET.role && playing() ? `<button class="btn" data-x="pause">${T('حبس اللعبة ونكملوها من بعد', 'أوقف اللعبة لنكملها لاحقا')}</button>` : ''}
     ${NET.role ? `<button class="btn alt" data-x="leave">${NET.role === 'host' ? T('سدّ الطابلة ورجع تلعب بوحدك', 'أغلق الطاولة والعب وحدك') : T('خرج من الطابلة', 'اخرج من الطاولة')}</button>` : ''}
+    ${canGetApk() ? `<button class="btn alt" data-x="apk">${T('نزّل التطبيق (أندرويد)', 'حمّل التطبيق (أندرويد)')}</button>` : ''}
     ${REPORT_TO ? '' : '<!--'}<button class="btn alt" data-x="report">${T('عندك شي مشكل؟ صيفط شكاية', 'هل واجهت مشكلة؟ أرسل شكوى')}</button>${REPORT_TO ? '' : '-->'}
-    <button class="btn alt" data-x="">رجوع</button></div>`, x => {
+    <button class="btn alt" data-x="">رجوع</button></div><p class="ver">${T('الرامي، النسخة', 'الرامي، النسخة')} ${APP_VER}</p>`, x => {
     if (x === 'report') return showReport();
+    if (x === 'apk') return getApk();
     if (x === 'rules') showRules(); else if (x === 'settings') showSettings(); else if (x === 'scores') showScores(); else if (x === 'stats') showStats();
     else if (x === 'friends') showFriends(); else if (x === 'leave') netLeave(); else if (x === 'pause') netPause(); else if (x === 'resume') resumeSaved(); else if (x === 'propose') showPropose();
     else if (x === 'new') { if (NET.role === 'host') netNewGame(); else askPlayers(); }
   });
 }
 
+/* settings: each button has one job, and touches only the settings (never the game in play, the saved game or the friends' table)
+ *  «حفظ»               keeps every change of this panel (looks and rules). Looks change at once; rules start with the next new game.
+ *  «حفظ ولعبة جديدة»   the same, then a new game starts with the new rules.
+ *  «لغي»               puts everything of this panel back as it was when it opened (looks included).
+ *  «رجّع الكلاسيكي»    only puts the rule fields back to the classic rules, in the panel; «حفظ» keeps them. */
+let settingsBefore = null;
+const RULE_FIELDS = { sMaxJ: ['maxJ', 'v'], sAdd: ['addOthers', 'c'], sSwap: ['swap', 'c'], sResh: ['reshuffle', 'c'], sOpen: ['open', 'v'], sJk: ['jokers', 'v'], sJc: ['jcount', 'b'], sRuns: ['oRuns', 'v'], sSets: ['oSets', 'v'], sTime: ['turnTime', 'v'], sLimit: ['limit', 'v'] };
+function classicInForm() {
+  Object.keys(RULE_FIELDS).forEach(id => { const el = $(id), [k, kind] = RULE_FIELDS[id], v = CLASSIC[k]; if (!el) return; if (kind === 'c') el.checked = !!v; else if (kind === 'b') el.value = v ? '1' : '0'; else el.value = String(v); });
+}
+function restoreLooks(old) { prefs = old; save(); applySize(); if (S) { render(); fitTable(); } }
 function showSettings(fromStart, first) {
+  settingsBefore = JSON.parse(JSON.stringify(prefs));
   const ck = k => prefs[k] ? 'checked' : '';
   modal(`<h2>الإعدادات</h2>
     <div class="zm">${T('حجم ورق اليد', 'حجم أوراق اليد')}<span><button class="btn zb" data-zoom="hand" data-d="-1">−</button><b id="zHand">${zoomLabel('hand')}</b><button class="btn zb" data-zoom="hand" data-d="1">+</button></span></div>
@@ -2556,12 +2596,12 @@ function showSettings(fromStart, first) {
     <label>تبديل الجوكر الموجود على الطاولة<input type="checkbox" id="sSwap" ${ck('swap')}></label>
     <label>خلط القاع إذا نفدت الكومة<input type="checkbox" id="sResh" ${ck('reshuffle')}></label>
     <label>حد الإقصاء<input type="number" id="sLimit" value="${prefs.limit}" min="100" max="5000" step="10"></label>
-    <p class="note">السرعة وحجم الأوراق والألوان والصوت واللغة تتغير فورا. باقي الإعدادات تبدأ مع لعبة جديدة.</p>
-    <div class="row"><button class="btn alt" data-x="classic">${T('رجّع الكلاسيكي', 'أرجع القواعد الكلاسيكية')}</button></div>
-    <div class="row"><button class="btn" data-x="newgame">حفظ ولعبة جديدة</button><button class="btn alt" data-x="save">حفظ فقط</button><button class="btn alt" data-x="">إلغاء</button></div>`, x => {
-    if (!x) { if (fromStart) askPlayers(first); return; }
-    if (x === 'classic') { prefs = Object.assign(prefs, readSettings(), CLASSIC); save(); return showSettings(fromStart, first); }
-    prefs = Object.assign(prefs, readSettings());
+    <p class="note">${T('الحجم والألوان والسرعة والصوت واللغة كيتبدّلو دابا. القوانين كتبدا مع اللعبة الجديدة الجاية.', 'الحجم والألوان والسرعة والصوت واللغة تتغير الآن. القواعد تبدأ مع اللعبة الجديدة القادمة.')}${S && NET.role === 'client' ? ' ' + T('فطابلة الصحاب، القوانين ديال مول الطابلة هي اللي خدامة.', 'في طاولة الأصدقاء، قواعد صاحب الطاولة هي المطبقة.') : ''}</p>
+    <div class="row"><button class="btn alt" data-x="classic" data-keep>${T('رجّع القوانين الكلاسيكية', 'أرجع القواعد الكلاسيكية')}</button></div>
+    <div class="row" data-out="save"><button class="btn pri" data-x="save">${T('حفظ', 'حفظ')}</button>${NET.role === 'client' ? '' : `<button class="btn" data-x="newgame">${T('حفظ ولعبة جديدة', 'حفظ ولعبة جديدة')}</button>`}<button class="btn alt" data-x="">${T('لغي', 'إلغاء')}</button></div>`, x => {
+    if (x === 'classic') { classicInForm(); return; }
+    if (!x) { restoreLooks(settingsBefore); settingsBefore = null; if (fromStart) askPlayers(first); return; }
+    prefs = Object.assign(prefs, readSettings()); settingsBefore = null;
     applySize();
     save();
     if (fromStart) return askPlayers(first);
@@ -2695,7 +2735,7 @@ document.addEventListener('click', e => {
   const op = t.closest('.opp'); if (op && S && !$('modal').classList.contains('on')) return showSeen(+op.dataset.i);
   const lvb = t.closest('[data-lv]');
   if (lvb) { prefs.level = lvb.dataset.lv; save(); document.querySelectorAll('[data-lv]').forEach(e => e.classList.toggle('alt', e !== lvb)); return; }
-  const x = t.closest('[data-x]'); if (x && $('modal').contains(x)) { closeModal(x.dataset.x); return; }
+  const x = t.closest('[data-x]'); if (x && $('modal').contains(x)) { if (x.hasAttribute('data-keep')) { if (modalCb) modalCb(x.dataset.x); snd('tick'); return; } closeModal(x.dataset.x); return; }
   if (t === $('modal')) return;
   if (t.closest('#bMenu')) return showMenu();
   if (t.closest('#bChat')) return showChat();
@@ -2991,6 +3031,7 @@ function hostMsg(msg) {
     if (NET.started && S && S.players[k]) {
       S.players[k].nick = S.players[k].name = s.nick;
       hostOnline(k, true);
+      if (s.ver !== APP_VER) say(`<span class="err">${esc(s.nick)} ${T('عندو النسخة', 'لديه النسخة')} ${verName(s.ver)}، ${T('ونتا عندك', 'وأنت لديك')} ${APP_VER}: ${T('خاصو يحدّث اللعبة', 'عليه تحديث اللعبة')}</span>`);
     }
     hostMeta();
     netSend(msg.f, Object.assign(lobbyInfo(), { t: 'welcome', seat: k, code: NET.code }));
@@ -3151,7 +3192,7 @@ async function hostApply(i, a) {
 /* ---------- friend (client) ---------- */
 function clientJoin(code, resume) {
   if (!resume) dropSaved();
-  NET.role = 'client'; NET.cid = myCid(); NET.seq = resume ? 0 : 0; NET.started = false; NET.hostLast = Date.now();
+  NET.role = 'client'; NET.cid = myCid(); NET.seq = resume ? 0 : 0; NET.verWarned = ''; NET.verOpen = false; NET.started = false; NET.hostLast = Date.now();
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   try { localStorage.setItem('rami.join', JSON.stringify({ code })); } catch (e) {}
   netOpen(code, NET.cid).then(() => {
@@ -3175,8 +3216,9 @@ function clientMsg(msg) {
   if (msg.t === 'welcome' || msg.t === 'lobby') {
     if (msg.t === 'welcome') setTimeout(rtcStart, 300);
     NET.welcomed = true; NET.seat = msg.seat; NET.lobby = msg;
-    if (msg.ver && msg.ver !== APP_VER) swUpdateSoon();   // the table runs another version: fetch the newest
-    if (!msg.started && !NET.started) showWait();
+    const hv = msg.ver || '';
+    if (hv !== APP_VER && NET.verWarned !== hv) { swUpdateSoon(); hostVerWarn(hv); }   // the table runs another version: fetch the newest and say so
+    else if (!msg.started && !NET.started && !NET.verOpen) showWait();
   } else if (msg.t === 'full') { netClose(); localStorage.removeItem('rami.join'); modal(`<h2>${T('الطابلة عامرة', 'الطاولة ممتلئة')}</h2><p>${T('ما بقاتش بلاصة خاوية، ولا اللعب بدا.', 'لم يبق مكان فارغ، أو بدأ اللعب.')}</p><div class="row"><button class="btn" data-x="">${T('واخا', 'حسنا')}</button></div>`, () => backToSolo(), true); }
   else if (msg.t === 'st') { if (msg.seq > NET.seq || NET.needFull) { NET.needFull = false; NET.seq = msg.seq; NET.lastV = clone(msg.v); NET.lat = Date.now() - (msg.ts || Date.now()); NET.q.push(msg.v); clientRun(); } }
   else if (msg.t === 'dl') {
@@ -3359,21 +3401,51 @@ function askCode() {
   }, true);
   setTimeout(() => $('nCode') && $('nCode').focus(), 50);
 }
+// versions: everybody at a table must run the same version, because the host's phone applies the rules for all
+function verCmp(a, b) { const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number); for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; }
+const verName = v => v ? v : T('قديمة', 'قديمة');
+// friends at my table whose game is not my version
+function badVers() { return NET.seats.filter(s => s.kind === 'friend' && s.on !== false && (s.ver || '') !== APP_VER); }
+function badVerLine() {
+  const b = badVers(); if (!b.length) return '';
+  return `<p class="verbad">${b.map(s => esc(s.nick || T('صاحبك', 'صديقك')) + ' ' + T('عندو النسخة', 'لديه النسخة') + ' ' + verName(s.ver)).join('، ')}، ${T('ونتا عندك', 'وأنت لديك')} ${APP_VER}. ${T('ما تقدروش تبداو حتى يكون عند كلشي نفس النسخة: خاصو يحدّث اللعبة.', 'لا يمكنكم البدء حتى تكون عند الجميع نفس النسخة: عليه تحديث اللعبة.')}</p>`;
+}
+// a friend: what to do when the host runs another version
+function updateHelp() {
+  if (window.RamiApp) return T('نزّل التطبيق الجديد وثبّتو فوق القديم: النقط واللعبة المحبوسة كيبقاو.', 'حمّل التطبيق الجديد وثبّته فوق القديم: النقاط واللعبة المحفوظة تبقى.');
+  return T('سدّ اللعبة وحلّها من جديد: كتحدّث بوحدها.', 'أغلق اللعبة وافتحها من جديد: تتحدّث وحدها.');
+}
+function hostVerWarn(hv) {
+  if (!hv || hv === APP_VER) { NET.verWarned = ''; return; }
+  if (NET.verWarned === hv) return; NET.verWarned = hv;
+  const mineOld = verCmp(APP_VER, hv) < 0;
+  NET.verOpen = true;
+  modal(`<h2>${T('ماشي نفس النسخة', 'ليست نفس النسخة')}</h2>
+    <p class="verbad">${T('مول الطابلة عندو النسخة', 'صاحب الطاولة لديه النسخة')} ${verName(hv)}، ${T('ونتا عندك', 'وأنت لديك')} ${APP_VER}.</p>
+    <p>${mineOld ? T('النسخة ديالك قديمة، والقوانين ماشي بحال بحال. حدّث اللعبة قبل ما تلعبو: ', 'نسختك قديمة، والقواعد ليست نفسها. حدّث اللعبة قبل اللعب: ') + updateHelp()
+      : T('مول الطابلة عندو نسخة قديمة، والتيليفون ديالو هو اللي كيطبق القوانين على كلشي. قولو يحدّث اللعبة ديالو، ومن بعد دخلو من جديد.', 'صاحب الطاولة لديه نسخة قديمة، وهاتفه هو الذي يطبق القواعد على الجميع. اطلب منه تحديث لعبته، ثم ادخلوا من جديد.')}</p>
+    <div class="row">${mineOld && !window.RamiApp && 'serviceWorker' in navigator ? `<button class="btn pri" data-x="upd">${T('حدّث دابا', 'حدّث الآن')}</button>` : ''}${mineOld && window.RamiApp ? `<button class="btn pri" data-x="apk">${T('نزّل التطبيق الجديد', 'حمّل التطبيق الجديد')}</button>` : ''}<button class="btn alt" data-x="">${T('فهمت', 'فهمت')}</button></div>`, x => {
+    NET.verOpen = false;
+    if (x === 'upd') { swUpdateSoon(); setTimeout(() => location.reload(), 2500); return; }
+    if (x === 'apk') { location.href = APK_URL; return; }
+    if (!NET.started) showWait();
+  }, true);
+}
 function seatList(seats, mine) {
   return '<ul class="seats">' + seats.map((s, i) => {
     const nm = s.kind === 'me' ? esc(s.nick || '') + ' · ' + T('مول الطابلة', 'صاحب الطاولة') : s.kind === 'friend' ? esc(s.nick || '') + (s.on === false ? ' · ' + T('تقطع', 'منقطع') : '') : T('بلاصة خاوية: يلعب فيها الروبو', 'مقعد فارغ: يلعب فيه الحاسوب');
-    const hv = (seats[0] && seats[0].ver) || APP_VER, old = s.kind === 'friend' && s.ver && s.ver !== hv;
-    return `<li class="${s.kind}${i === mine ? ' me' : ''}">${nm}${i === mine ? ' · ' + T('نتا', 'أنت') : ''}${old ? ` <span class="lose">· ${T('خاصو يحدّث اللعبة', 'عليه تحديث اللعبة')}</span>` : ''}</li>`;
+    const hv = (seats[0] && seats[0].ver) || APP_VER, old = s.kind === 'friend' && s.on !== false && (s.ver || '') !== hv;
+    return `<li class="${s.kind}${i === mine ? ' me' : ''}">${nm}${i === mine ? ' · ' + T('نتا', 'أنت') : ''}${old ? ` <span class="lose">· ${T('النسخة', 'النسخة')} ${verName(s.ver)}: ${T('خاصو يحدّث اللعبة', 'عليه تحديث اللعبة')}</span>` : ''}</li>`;
   }).join('') + '</ul>';
 }
 function showLobby() {
   const friends = NET.seats.filter(s => s.kind === 'friend').length;
   modal(`<div class="lobby"><h2>${T('الطابلة ديالك', 'طاولتك')}</h2><p>${T('عطي هاد الكود لصحابك:', 'أعط هذا الرمز لأصدقائك:')}</p>
     <div class="code" dir="ltr">${NET.code}</div>${netLine()}
-    ${seatList(NET.seats.map(s => Object.assign({}, s)), 0)}
+    ${seatList(NET.seats.map(s => Object.assign({}, s)), 0)}${badVerLine()}
     <div class="row"><button class="btn" data-x="go">${friends ? T('بدا اللعب', 'ابدأ اللعب') : T('بدا مع الروبو', 'ابدأ مع الحاسوب')}</button><button class="btn alt" data-x="share">${T('صيفط الدعوة', 'أرسل الدعوة')}</button></div>
     <div class="row"><button class="btn alt" data-x="cancel">${T('سدّ الطابلة', 'أغلق الطاولة')}</button></div></div>`, x => {
-    if (x === 'go') netNewGame();
+    if (x === 'go') { if (badVers().length) { toast(T('خاص كلشي يكون عندو نفس النسخة', 'يجب أن تكون عند الجميع نفس النسخة'), false); return showLobby(); } netNewGame(); }
     else if (x === 'share') { shareCode(); showLobby(); }
     else if (x === 'cancel') netLeave();
     else showLobby();
@@ -3394,7 +3466,7 @@ function shareCode() {
 function showWait() {
   const L0 = NET.lobby;
   modal(`<div class="lobby"><h2>${NET.resuming ? T('تسنّى مول الطابلة يرجع للعبة', 'انتظر عودة صاحب الطاولة إلى اللعبة') : T('تسنّى حتى يبدا مول الطابلة', 'انتظر حتى يبدأ صاحب الطاولة')}</h2><div class="code" dir="ltr">${NET.code}</div>${netLine()}
-    ${L0 ? seatList(L0.seats, NET.seat) : `<p>${T('كنقلّب على الطابلة…', 'أبحث عن الطاولة…')}</p>`}
+    ${L0 ? seatList(L0.seats, NET.seat) : `<p>${T('كنقلّب على الطابلة…', 'أبحث عن الطاولة…')}</p>`}${L0 && (L0.ver || '') !== APP_VER ? `<p class="verbad">${T('مول الطابلة عندو النسخة', 'صاحب الطاولة لديه النسخة')} ${verName(L0.ver)}، ${T('ونتا عندك', 'وأنت لديك')} ${APP_VER}.</p>` : ''}
     <div class="row"><button class="btn alt" data-x="leave">${T('خرج', 'اخرج')}</button></div></div>`, x => { if (x === 'leave') netLeave(); else showWait(); }, true);
 }
 // test hook (only when the test flag is set on this device)

@@ -2,3 +2,4 @@
 *password*
 release/
 *.apk
+!download/rami.apk
