@@ -102,6 +102,7 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
 .card.tb{--w:calc(var(--cw) / var(--cs) * .94 * var(--ts,1))}
 .card.down{background:var(--bk)!important;border:3px solid #fff;box-shadow:0 2px 6px #0007}
 #table .card.tb{--w:var(--tw,40px)}
+#table .melds{gap:5px}#table .meld{padding:2px 3px;border-width:1.5px;border-radius:7px}#table .meld .card{margin-left:calc(var(--w)*-.6)}#table .meld .card:first-child{margin-left:0}
 .zm{display:flex;align-items:center;justify-content:space-between;font-weight:700;padding:6px 0;border-bottom:1px solid #0001}
 .zm span{display:flex;align-items:center;gap:10px}
 .zm .zb{flex:none;width:52px;min-width:0;height:40px;font-size:22px;padding:0}
@@ -1833,12 +1834,12 @@ function fitTable(force) {
   tableFitKey = fk;
   const cs = getComputedStyle(tb), W = tb.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2, H = tb.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 2;
   if (W <= 0 || H <= 0) return;
-  const ns = ms.map(m => m.children.length), gap = 8, padX = 14, padY = 12;
+  const ns = ms.map(m => m.children.length), gap = 5, padX = 9, padY = 7, vis = .4;
   const hc = document.querySelector('#hand .card'), cap = Math.max(40, Math.min(150, (hc ? hc.offsetWidth : 70) * 1.6) * (+prefs.tableSize || 1));
   const fits = w => {
     let x = 0, rows = 1;
     for (const n of ns) {
-      const mw = w * (1 + .52 * (n - 1)) + padX;
+      const mw = w * (1 + vis * (n - 1)) + padX;
       if (mw > W) return false;
       if (x && x + gap + mw > W) { rows++; x = mw; } else x += (x ? gap : 0) + mw;
     }
