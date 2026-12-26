@@ -2528,7 +2528,7 @@ function showReport(draft) {
 }
 // the Android app, offered on the web version (not inside the app itself, not on iPhone)
 const APK_URL = 'https://elhadiq.github.io/Rami/download/rami.apk';
-const canGetApk = () => !window.RamiApp && !/iPhone|iPad|iPod/.test(navigator.userAgent || '') && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const canGetApk = () => !window.RamiApp && (/github\.io$/.test(location.hostname) || location.hostname === 'localhost') && !/iPhone|iPad|iPod/.test(navigator.userAgent || '') && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function getApk() {
   const a = document.createElement('a'); a.href = /^https?:$/.test(location.protocol) && !/claude/.test(location.hostname) ? 'download/rami.apk' : APK_URL; a.download = 'rami.apk'; a.rel = 'noopener';
   document.body.appendChild(a); a.click(); a.remove();
