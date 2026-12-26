@@ -170,6 +170,8 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
 .box input[type=checkbox]{width:24px;height:24px}
 .row.stick{position:sticky;top:-16px;z-index:3;margin:-4px 0 8px;padding:12px 0 8px;background:inherit;box-shadow:0 8px 8px -8px #0003}
 .box .note{font-size:13px;color:#555}
+.ioshint{background:#fff7dc;border:1px solid #f2c14e;border-radius:12px;padding:6px 10px;margin:4px 0 8px;font-size:13.5px;line-height:1.45;text-align:right}
+.ioshint ol{margin:4px 0;padding-right:20px}.ioshint .btn{height:30px;min-width:0;font-size:12.5px;padding:0 12px}
 .hand-show{display:flex;flex-wrap:wrap;direction:ltr;gap:2px;justify-content:center;margin:2px 0 6px}
 .win{color:#0b6b3a;font-weight:900}
 .lose{color:#a3122a;font-weight:900}
@@ -1478,9 +1480,26 @@ function findGroups(cards) {
 }
 /* ---------- game setup ---------- */
 const LEVELS = { easy: 'سهل', medium: 'متوسط', hard: 'صعب' };
+// iPhone / iPad in the browser, not yet on the home screen: how to add it (first screen only, never in play)
+function iosHint() {
+  try {
+    const ua = navigator.userAgent || '';
+    const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (!ios || navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)) return '';
+    if (localStorage.getItem('rami.ioshint')) return '';
+    const lang = (navigator.language || '').toLowerCase();
+    const W = lang.startsWith('fr') ? ['Partager', "Sur l'écran d'accueil"] : lang.startsWith('ar') ? ['مشاركة', 'إضافة إلى الشاشة الرئيسية'] : ['Share', 'Add to Home Screen'];
+    const other = /CriOS|FxiOS|EdgiOS|OPiOS|FBAN|FBAV|Instagram|Line\/|WhatsApp|Snapchat|GSA\//.test(ua);
+    const body = other
+      ? `<p>${T('حلّ هاد الصفحة فـ Safari، ومن تما زيدها للشاشة.', 'افتح هذه الصفحة في Safari، ثم أضفها إلى الشاشة الرئيسية.')}</p>`
+      : `<ol><li>${T('ضغط على', 'اضغط على')} <b dir="ltr">···</b> ${T('لتحت على اليمين (ولا على', 'في الأسفل يمينا (أو على')} <b>⬆︎</b>)</li><li>${T('ختار', 'اختر')} <b dir="ltr">${W[0]}</b></li><li>${T('هبط وختار', 'انزل واختر')} <b dir="ltr">${W[1]}</b></li></ol>`;
+    return `<div class="ioshint"><b>${T('زيد الرامي للشاشة ديال التيليفون', 'أضف الرامي إلى شاشة الهاتف')}</b>${body}<button class="btn alt" data-x="ioshint">${T('ما بقاش', 'لا تظهرها مجددا')}</button></div>`;
+  } catch (e) { return ''; }
+}
 function askPlayers(first) {
   const lv = prefs.level || 'medium';
   modal(`<h2>${first ? 'مرحبا بك في الرامي' : 'لعبة جديدة'}</h2>
+    ${iosHint()}
     ${savedGame() ? `<div class="row"><button class="btn big pri" data-x="resume">${resumeLabel(savedGame())}</button></div>` : ''}
     <p>مستوى الحاسوب</p>
     <div class="row lv">${Object.keys(LEVELS).map(k => `<button class="btn ${k === lv ? '' : 'alt'}" data-lv="${k}">${LEVELS[k]}</button>`).join('')}</div>
@@ -1488,7 +1507,7 @@ function askPlayers(first) {
     <div class="row"><button class="btn big" data-x="2">لاعبان<br><small>أنت والحاسوب</small></button><button class="btn big" data-x="4">أربعة<br><small>أنت و3 لاعبين</small></button></div>
     <div class="row"><button class="btn alt" data-x="3">ثلاثة لاعبين</button><button class="btn alt" data-x="rules">${T('بدّل القوانين', 'غيّر القواعد')}</button><button class="btn alt" data-x="friends">${T('لعب مع الصحاب', 'العب مع الأصدقاء')}</button>${first ? '' : '<button class="btn alt" data-x="">إلغاء</button>'}</div>
     <p class="note">${esc(rulesLine())}</p>`,
-    x => { if (x === 'resume') return resumeSaved() || askPlayers(first); if (x === 'rules') return showSettings(true, first); if (x === 'friends') return showFriends(); if (!x) return; prefs.opp = +x - 1; save(); newGame(); });
+    x => { if (x === 'ioshint') { try { localStorage.setItem('rami.ioshint', '1'); } catch (e) {} return askPlayers(first); } if (x === 'resume') return resumeSaved() || askPlayers(first); if (x === 'rules') return showSettings(true, first); if (x === 'friends') return showFriends(); if (!x) return; prefs.opp = +x - 1; save(); newGame(); });
 }
 // the rules chosen in the settings (the classic ones unless changed)
 const CLASSIC = { maxJ: 1, addOthers: true, swap: true, reshuffle: true, open: 71, limit: 680, jokers: 4, jcount: false, oRuns: 1, oSets: 1, turnTime: 0 };
