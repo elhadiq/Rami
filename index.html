@@ -215,6 +215,9 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
   #center.spread #msg{grid-column:2/4}
   #center.spread #stage{grid-column:3}
   #center.spread #stage.on ~ #table{grid-row:3}
+  #center.stg{grid-template-rows:auto minmax(0,auto) minmax(42%,1fr)}
+  #stage.on{min-height:0;overflow:auto}
+  #center.hs #table,#center.hs #stage{padding-left:56px}
   #piles .req b{font-size:18px}
   #msg{grid-column:2/5;grid-row:1;height:26px;margin:0 0 3px;-webkit-line-clamp:1;padding-top:2px}
   #stage{grid-column:4;grid-row:2}
@@ -255,6 +258,11 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
   #center #acts{grid-column:3;align-self:center;width:88px}
   #center #table,#center #stage{grid-column:4}
   #center #msg{grid-column:2/5}
+  #center.spread{grid-template-columns:auto auto auto minmax(0,1fr)}
+  #center.spread #pDisc{grid-column:2}
+  #center.spread #acts{grid-column:3}
+  #center.spread #table,#center.spread #stage{grid-column:4}
+  #center.spread #msg{grid-column:2/5}
   #hand{padding:13px 8px 8px !important;min-height:0 !important}
 }
 @media (orientation:landscape) and (max-height:430px){
@@ -1637,6 +1645,8 @@ function render(dealt) {
   if (lastHandKey && hk !== lastHandKey && !dealt && !(drag && drag.on)) flipHand(() => renderHand(dealt)); else renderHand(dealt);
   lastHandKey = hk;
   renderActs(); renderMsg();
+  // sizes last, once everything around them (stage, hand, buttons) has its final size
+  fitDisc(); fitTable();
 }
 function renderMsg() {
   let h = note ? `<span class="${noteErr ? 'err' : ''}">${note}</span>` : '';
@@ -1672,7 +1682,6 @@ function renderTable() {
     });
   }
   popMelds.clear();
-  fitTable();
 }
 // what a joker on the table stands for, e.g. 7♥ (in a تيرسي the suit is open)
 function jokerRep(m, s) {
@@ -1686,6 +1695,7 @@ function stagedMelds() {
 }
 function renderStage() {
   const st = $('stage');
+  $('center').classList.toggle('stg', staged.length > 0);
   if (!staged.length) { st.className = ''; st.innerHTML = ''; stageHTML = ''; return; }
   const info = E.openingInfo(stagedMelds(), S.settings);
   info.valid = info.valid && info.points >= E.openingRequired(S);
@@ -1739,7 +1749,7 @@ function renderHand(dealt) {
   $('hand').dataset.sig = rowsIds.map(r => r.join(',')).join('/') + '#' + [...park].join(',');
   // the points of the سويفي and تيرسي the player has put together in his hand, as he arranged them
   const hs = $('hsum'), show = gn > 0 && (S.phase === 'draw' || S.phase === 'play');
-  hs.className = show ? 'on' : '';
+  hs.className = show ? 'on' : ''; $('center').classList.toggle('hs', show);
   const ht = show ? `${T('عندك', 'لديك')}<b dir="ltr">${gsum}</b>` : '';
   if (hs.innerHTML !== ht) hs.innerHTML = ht;
   fitHand();
@@ -1789,7 +1799,7 @@ const BACKS = ['red', 'zellige', 'green', 'black'];
 let discFitKey = '';
 function fitDisc(force) {
   const pd = $('pDisc');
-  const dk = layoutKey() + '|' + (S && S.discard.length ? 1 : 0) + '|' + $('acts').className + '|' + ($('hand').style.getPropertyValue('--cw') || '');
+  const dk = layoutKey() + '|' + sizeVer + '|' + (S && S.discard.length ? 1 : 0) + '|' + $('acts').className + '|' + ($('hand').style.getPropertyValue('--cw') || '');
   if (!force && dk === discFitKey) return;
   discFitKey = dk;
   if (!(window.matchMedia && matchMedia('(orientation:landscape)').matches)) { pd.style.removeProperty('--dw'); return; }
@@ -1802,12 +1812,23 @@ function fitDisc(force) {
 let VW = innerWidth, VH = innerHeight;   // read once per resize: reading them forces a layout
 addEventListener('resize', () => { VW = innerWidth; VH = innerHeight; });
 const layoutKey = () => VW + 'x' + VH + '|' + (prefs.cardSize || '') + '|' + (prefs.tableSize || 1) + '|' + ($('center').classList.contains('spread') ? 1 : 0) + '|' + $('stage').className + '|' + ($('hand').classList.contains('two') ? 2 : 1);
-let tableFitKey = '';
+let tableFitKey = '', sizeVer = 0;
+// when the room around the table or القاع changes size (stage opens, hand shrinks, browser bar), measure again;
+// render itself never reads sizes, so a move costs no extra layout
+if (window.ResizeObserver) {
+  let sized = new WeakMap();
+  const ro = new ResizeObserver(es => {
+    let changed = false;
+    es.forEach(e => { const r = e.contentRect, k = Math.round(r.width) + 'x' + Math.round(r.height); if (sized.get(e.target) !== k) { sized.set(e.target, k); changed = true; } });
+    if (changed && S) { sizeVer++; fitDisc(); fitTable(); }
+  });
+  setTimeout(() => { ['table', 'center'].forEach(id => $(id) && ro.observe($(id))); }, 0);
+}
 function fitTable(force) {
   const tb = $('table'); if (!tb || !S) return;
   const ms = [...tb.querySelectorAll('.meld')];
   if (!ms.length) { tb.style.removeProperty('--tw'); tableFitKey = ''; return; }
-  const fk = layoutKey() + '|' + ms.map(m => m.children.length).join(',');
+  const fk = layoutKey() + '|' + sizeVer + '|' + ms.map(m => m.children.length).join(',');
   if (!force && fk === tableFitKey) return;   // same melds, same room: nothing to measure
   tableFitKey = fk;
   const cs = getComputedStyle(tb), W = tb.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2, H = tb.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 2;
@@ -1823,7 +1844,7 @@ function fitTable(force) {
     }
     return rows * (w * 1.42 + padY) + (rows - 1) * gap <= H;
   };
-  let lo = 24, hi = cap;
+  let lo = 20, hi = cap;
   if (fits(hi)) lo = hi; else for (let k = 0; k < 14; k++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
   tb.style.setProperty('--tw', Math.floor(lo * 10) / 10 + 'px');
 }
@@ -3475,13 +3496,16 @@ function armTimer() {
 }
 function showTimer() {
   const el = $('tmr'), tt = S && +(S.settings && S.settings.turnTime) || 0;
-  if (!S || !tt || !S.deadline || !(S.phase === 'draw' || S.phase === 'play') || $('modal').classList.contains('on')) { el.className = ''; return; }
+  if (!S || !tt || !S.deadline || !(S.phase === 'draw' || S.phase === 'play') || $('modal').classList.contains('on')) { el.className = ''; if ($('msg').style.paddingLeft) $('msg').style.paddingLeft = ''; return; }
   const left = Math.max(0, S.deadline - Date.now()), sec = Math.ceil(left / 1000);
   el.className = 'on' + (sec <= 10 ? ' low' : '');
   el.style.setProperty('--p', (left / (tt * 1000)).toFixed(3));
   el.style.setProperty('--tc', sec <= 10 ? '#e74c3c' : '#f2c14e');
   const txt = (S.current === 0 ? T('نوبتك', 'دورك') : esc(S.players[S.current].name)) + ' · <b>' + sec + '</b>';
   if (el.dataset.t !== txt) { el.dataset.t = txt; el.innerHTML = '<i></i><span>' + txt + '</span>'; }
+  const m = $('msg'), mr = m.getBoundingClientRect(), pr = el.getBoundingClientRect();
+  const pad = pr.bottom > mr.top && pr.top < mr.bottom && pr.right > mr.left && pr.left < mr.right ? Math.ceil(pr.right - mr.left + 6) + 'px' : '';
+  if (m.style.paddingLeft !== pad) m.style.paddingLeft = pad;
 }
 let timingOut = false;
 setInterval(() => {
