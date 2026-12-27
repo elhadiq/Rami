@@ -83,9 +83,10 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
 .badge.tk{background:#3fe08a;color:#06301b}
 .seen{display:flex;flex-wrap:wrap;gap:3px;direction:ltr;justify-content:center;margin:4px 0 10px}
 #stage{display:none;flex:none;background:#f2c14e1f;border:2px solid var(--gold);border-radius:12px;padding:5px;margin-bottom:3px}
-#stage.on{display:block}
-#stage .top{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;margin-bottom:3px}
-#stage .top span{flex:1}
+#stage.on{display:flex;flex-direction:column}
+#stage .top{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;margin-bottom:3px;flex:none}
+#stage .top span{flex:1;min-width:0;font-size:12px;line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}#stage .top .btn{height:30px;padding:0 10px;font-size:14px;min-width:0}
+#stage .melds{flex:1;min-height:0;gap:5px;align-content:flex-start;justify-content:center}#stage .card.tb{--w:var(--sw,40px)}#stage .meld{padding:2px 3px;border-width:1.5px;border-radius:7px}#stage .meld .card{margin-left:calc(var(--w)*-.6)}#stage .meld .card:first-child{margin-left:0}
 .tbl{flex:1;min-height:0;overflow-y:auto;background:#00000022;border-radius:12px;padding:5px;border:1px dashed #ffffff22}
 #tableMe{display:none}
 .meld.mine{border-color:#f2c14e88}
@@ -226,8 +227,16 @@ textarea.rep{width:100%;box-sizing:border-box;border-radius:10px;border:1px soli
   #center.spread #msg{grid-column:2/4}
   #center.spread #stage{grid-column:3}
   #center.spread #stage.on ~ #table{grid-row:3}
-  #center.stg{grid-template-rows:auto minmax(0,auto) minmax(42%,1fr)}
-  #stage.on{min-height:0;overflow:auto}
+  #center.stg{grid-template-rows:auto minmax(0,1fr) minmax(0,1fr)}
+  #stage.on{min-height:0;overflow:hidden}
+  #center.stg{grid-template-columns:auto minmax(0,1.7fr) auto minmax(0,1fr)}
+  #center.stg #stage{grid-column:2;grid-row:2/4}
+  #center.stg.hs #stage{padding-left:5px}
+  #center.stg #table{grid-column:4;grid-row:2/4}
+  #center.stg.spread{grid-template-columns:auto auto minmax(0,1fr)}
+  #center.stg.spread #stage{grid-column:3;grid-row:2/4}
+  #center.stg.spread #table{display:none}
+  #center.stg.spread.hs #stage{padding-left:56px}
   #center.hs #table,#center.hs #stage{padding-left:56px}
   #piles .req b{font-size:18px}
   #msg{grid-column:2/5;grid-row:1;height:26px;margin:0 0 3px;-webkit-line-clamp:1;padding-top:2px}
@@ -274,6 +283,10 @@ textarea.rep{width:100%;box-sizing:border-box;border-radius:10px;border:1px soli
   #center.spread #acts{grid-column:3}
   #center.spread #table,#center.spread #stage{grid-column:4}
   #center.spread #msg{grid-column:2/5}
+  #center.stg,#center.stg.spread{grid-template-columns:auto auto auto minmax(0,1fr)}
+  #center.stg #stage,#center.stg.spread #stage{grid-column:4;grid-row:2/4}
+  #center.stg #table{display:none}
+  #center.stg.hs #stage{padding-left:56px}
   #hand{padding:13px 8px 8px !important;min-height:0 !important}
 }
 @media (orientation:landscape) and (max-height:430px){
@@ -1786,10 +1799,36 @@ function renderStage() {
   info.valid = info.valid && (!S.lastOpen || info.total > S.lastOpen);
   st.className = 'on';
   const cnt = (n, need, w) => need === 0 ? '' : ` · ${w} ${need > 1 ? n + '/' + need : (n >= need ? '✓' : '✗')}`;
-  const html = L(`<div class="top"><span>${T('بلا جوكر', 'بدون جوكر')} ${info.points} / ${S.settings.openingPoints}${info.total !== info.points || S.lastOpen ? ` · ${T('المجموع', 'المجموع')} ${info.total}${S.lastOpen ? ' / ' + (S.lastOpen + 1) : ''}` : ''}${cnt(info.runs, info.needRuns, 'سويفي')}${cnt(info.sets, info.needSets, 'تيرسي')}</span>
+  const html = L(`<div class="top"><span>${T('بلا جوكر', 'بدون جوكر')} ${info.points}/${S.settings.openingPoints}${info.total !== info.points || S.lastOpen ? ` · ${T('المجموع', 'المجموع')} ${info.total}${S.lastOpen ? ' / ' + (S.lastOpen + 1) : ''}` : ''}${cnt(info.runs, info.needRuns, 'سويفي')}${cnt(info.sets, info.needSets, 'تيرسي')}</span>
     <button class="btn pri" id="bOpen" ${info.valid ? '' : OFF}>افتح</button><button class="btn" id="bCancel">إلغاء</button></div>
     <div class="melds">${stagedMelds().map((m, i) => `<div class="meld" data-s="${i}">${m.slots.map(s => cardHTML(s.c, 'tb', '', jokerRep(m, s))).join('')}</div>`).join('')}</div>`);
   if (html !== stageHTML) { stageHTML = html; st.innerHTML = html; }
+  fitStage();
+}
+// the cards being laid down are always shown whole: as big as the room allows, on several rows if needed
+let stageFitKey = '';
+function fitStage(force) {
+  const st = $('stage'), box = st && st.querySelector('.melds'); if (!box) return;
+  const ms = [...box.querySelectorAll('.meld')];
+  const fk = layoutKey() + '|' + sizeVer + '|' + ms.map(m => m.children.length).join(',');
+  if (!force && fk === stageFitKey) return;
+  stageFitKey = fk;
+  const W = box.clientWidth - 2, H = box.clientHeight - 2;
+  if (W <= 0 || H <= 0) return;
+  const ns = ms.map(m => m.children.length), gap = 5, padX = 9, padY = 7, vis = .4;
+  const hc = document.querySelector('#hand .card'), cap = Math.max(40, Math.min(130, (hc ? hc.offsetWidth : 70) * 1.3));
+  const fits = w => {
+    let x = 0, rows = 1;
+    for (const n of ns) {
+      const mw = w * (1 + vis * (n - 1)) + padX;
+      if (mw > W) return false;
+      if (x && x + gap + mw > W) { rows++; x = mw; } else x += (x ? gap : 0) + mw;
+    }
+    return rows * (w * 1.42 + padY) + (rows - 1) * gap <= H;
+  };
+  let lo = 16, hi = cap;
+  if (fits(hi)) lo = hi; else for (let k = 0; k < 14; k++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
+  st.style.setProperty('--sw', Math.floor(lo * 10) / 10 + 'px');
 }
 let stageHTML = '';
 function selInfo() {
@@ -1905,9 +1944,9 @@ if (window.ResizeObserver) {
   const ro = new ResizeObserver(es => {
     let changed = false;
     es.forEach(e => { const r = e.contentRect, k = Math.round(r.width) + 'x' + Math.round(r.height); if (sized.get(e.target) !== k) { sized.set(e.target, k); changed = true; } });
-    if (changed && S) { sizeVer++; fitDisc(); fitTable(); }
+    if (changed && S) { sizeVer++; fitDisc(); fitTable(); fitStage(); }
   });
-  setTimeout(() => { ['table', 'center'].forEach(id => $(id) && ro.observe($(id))); }, 0);
+  setTimeout(() => { ['table', 'center', 'stage'].forEach(id => $(id) && ro.observe($(id))); }, 0);
 }
 function fitTable(force) {
   const tb = $('table'); if (!tb || !S) return;
@@ -2604,7 +2643,7 @@ function showScores() {
 }
 
 // a problem report: the player writes it, and their own mail app sends it to the game's author
-const APP_VER = '2.4', REPORT_TO = '';
+const APP_VER = '2.5', REPORT_TO = '';
 function showReport(draft) {
   modal(`<h2>${T('صيفط شكاية', 'أرسل شكوى')}</h2>
     <p class="note">${T('كتب شنو وقع ليك، ومن بعد «صيفط» كتحل ليك الإيميل ديالك والميساج واجد.', 'اكتب ما حدث، ثم «أرسل» يفتح بريدك والرسالة جاهزة.')}</p>
@@ -2990,7 +3029,57 @@ async function netOpen(code, inbox) {
   NET.conns = brokers().map(b => mqtt(b, onWire, netUp));
   NET.all = NET.topic + '/all';
   NET.conns.forEach(c => { c.sub(NET.inbox); c.sub(NET.all); });
+  lanOpen(code);
   NET.timers.push(setTimeout(() => { if (NET.status === 'connecting') { NET.status = 'down'; netUi(); } }, 12000));
+}
+/* --- no internet: the app on the host's phone holds the table on the local wifi or hotspot (LanHub.java).
+ * It speaks the same protocol as the public servers, so it is just one more server, found by itself:
+ * the host's phone says "here is a table" on the network, the others hear it. With internet too, both
+ * are used at once and each message is taken once. Only in the Android app (a web page can't do this). */
+const lanOK = () => !!(window.RamiApp && RamiApp.lanHost);
+function lanList() { try { return JSON.parse(RamiApp.lanList() || '[]'); } catch (e) { return []; } }
+function lanAdd(u) {
+  if (NET.lanConn) { if (NET.lanUrl === u) return; NET.lanConn.close(); NET.conns = NET.conns.filter(c => c !== NET.lanConn); }
+  const c = mqtt({ u, lan: 1 }, onWire, netUp); c.sub(NET.inbox); c.sub(NET.all);
+  NET.conns.push(c); NET.lanConn = c; NET.lanUrl = u;
+}
+function lanOpen(code) {
+  if (!lanOK()) return;
+  if (NET.role === 'host') {
+    let port = -1; try { port = RamiApp.lanHost(code, nickOf(), APP_VER); } catch (e) {}
+    if (port > 0) lanAdd('ws://127.0.0.1:' + port);
+    return;
+  }
+  try { RamiApp.lanScan(true); } catch (e) {}
+  const t0 = Date.now(); let gwTried = false;
+  const look = () => {
+    if (NET.code !== code) return;
+    const t = lanList().find(x => x.code === code);
+    if (t) return lanAdd('ws://' + t.ip + ':' + t.port);
+    // nothing heard (some phones don't pass the "here is a table" message): if this phone is on the host's hotspot, the host is the gateway
+    if (!gwTried && !NET.lanConn && Date.now() - t0 > 3000 && RamiApp.lanGateway) { gwTried = true; let gw = ''; try { gw = RamiApp.lanGateway(); } catch (e) {} if (gw) lanAdd('ws://' + gw + ':47914'); }
+  };
+  look(); NET.timers.push(setInterval(look, 1500));
+}
+function lanClose() {
+  if (NET.lanConn) { NET.lanConn = null; NET.lanUrl = ''; }
+  if (!lanOK()) return;
+  try { if (NET.role === 'host') RamiApp.lanStop(); RamiApp.lanScan(false); } catch (e) {}
+}
+// tables nearby (same wifi / hotspot), refreshed while the friends' screen is open
+function nearHTML() {
+  const ts = lanList();
+  if (!ts.length) return `<p class="note">${T('ما كاين حتى طابلة قريبة دابا. إلا صاحبك حلّ طابلة فنفس الويفي ولا الهوتسبوت، غادي تبان هنا.', 'لا توجد طاولة قريبة الآن. إذا فتح صديقك طاولة على نفس الويفي أو نقطة الاتصال، ستظهر هنا.')}</p>`;
+  return ts.map(t => `<div class="row"><button class="btn" data-x="lan:${esc(t.code)}">${T('طابلة', 'طاولة')} ${esc(t.nick || '')}${t.ver && t.ver !== APP_VER ? ` <small>(${T('النسخة', 'النسخة')} ${esc(t.ver)})</small>` : ''}</button></div>`).join('');
+}
+function nearWatch() {
+  if (!lanOK()) return;
+  try { RamiApp.lanScan(true); } catch (e) {}
+  const iv = setInterval(() => {
+    const el = $('near');
+    if (!el || !$('modal').classList.contains('on')) { clearInterval(iv); if (!NET.role) try { RamiApp.lanScan(false); } catch (e) {} return; }
+    const h = nearHTML(); if (el.innerHTML !== h) el.innerHTML = h;
+  }, 1000);
 }
 function netUp() {
   const up = NET.conns.some(c => c.up);
@@ -2999,6 +3088,7 @@ function netUp() {
 }
 function netClose(keepRole) {
   NET.conns.forEach(c => c.close()); NET.conns = [];
+  lanClose();
   Object.keys(NET.pc).forEach(rtcDrop); NET.sent = {}; NET.lastV = null;
   NET.timers.forEach(t => { clearTimeout(t); clearInterval(t); }); NET.timers = [];
   NET.status = 'off';
@@ -3548,13 +3638,16 @@ function netUi(why) {
 }
 function showFriends() {
   modal(`<h2>${T('لعب مع الصحاب', 'العب مع الأصدقاء')}</h2>
-    <p>${T('كل واحد فتيليفونو، خاص الأنترنيت.', 'كل لاعب في هاتفه، ويلزم الإنترنت.')}</p>
+    <p>${lanOK() ? T('كل واحد فتيليفونو. بالأنترنيت، ولا بلا أنترنيت: كونو فنفس الويفي، ولا واحد يشعل الهوتسبوت والآخرين يدخلو ليه.', 'كل لاعب في هاتفه. بالإنترنت، أو بدونه: كونوا على نفس الويفي، أو يشغل أحدكم نقطة الاتصال ويدخل إليها الآخرون.') : T('كل واحد فتيليفونو، خاص الأنترنيت. بلا أنترنيت (نفس الويفي ولا الهوتسبوت) خاص التطبيق ديال أندرويد.', 'كل لاعب في هاتفه، ويلزم الإنترنت. بدون إنترنت (نفس الويفي أو نقطة الاتصال) يلزم تطبيق أندرويد.')}</p>
     <label class="fld">${T('سميتك', 'اسمك')} <input id="nNick" maxlength="14" value="${esc(prefs.nick || '')}" placeholder="${T('سميتك', 'اسمك')}"></label>
     <div class="row"><button class="btn big" data-x="host">${T('حلّ طابلة', 'افتح طاولة')}<br><small>${T('وعطي الكود لصحابك', 'وأعط الرمز لأصدقائك')}</small></button><button class="btn big" data-x="join">${T('دخل لطابلة', 'ادخل إلى طاولة')}<br><small>${T('عندك الكود', 'عندك الرمز')}</small></button></div>
+    ${lanOK() ? `<h3>${T('طابلات قريبة منك', 'طاولات قريبة منك')}</h3><div id="near">${nearHTML()}</div>` : ''}
     <div class="row"><button class="btn alt" data-x="">${T('رجوع', 'رجوع')}</button></div>`, x => {
     const nk = $('nNick') && $('nNick').value.trim(); if (nk) { prefs.nick = nk.slice(0, 14); save(); }
     if (x === 'host') askNetSize(); else if (x === 'join') askCode();
+    else if (x && x.startsWith('lan:')) clientJoin(x.slice(4));
   }, true);
+  nearWatch();
 }
 function askNetSize() {
   modal(`<h2>${T('شحال من واحد فالطابلة؟', 'كم لاعبا على الطاولة؟')}</h2><p>${T('البلايص اللي ما عمّرهاش شي صاحب كيلعب فيها الروبو.', 'المقاعد التي لا يشغلها صديق يلعب فيها الحاسوب.')}</p>
@@ -3627,7 +3720,7 @@ function seatList(seats, mine) {
 function showLobby() {
   const friends = NET.seats.filter(s => s.kind === 'friend').length;
   modal(`<div class="lobby"><h2>${T('الطابلة ديالك', 'طاولتك')}</h2><p>${T('عطي هاد الكود لصحابك:', 'أعط هذا الرمز لأصدقائك:')}</p>
-    <div class="code" dir="ltr">${NET.code}</div>${netLine()}
+    <div class="code" dir="ltr">${NET.code}</div>${netLine()}${NET.lanConn ? `<p class="note">${T('بلا أنترنيت حتى هو: الصحاب اللي معاك فنفس الويفي ولا فالهوتسبوت ديالك غادي يلقاو الطابلة فـ «طابلات قريبة منك».', 'بدون إنترنت أيضا: الأصدقاء على نفس الويفي أو على نقطة اتصالك سيجدون الطاولة في «طاولات قريبة منك».')}</p>` : ''}
     ${seatList(NET.seats.map(s => Object.assign({}, s)), 0)}${badVerLine()}
     <div class="row"><button class="btn" data-x="go">${friends ? T('بدا اللعب', 'ابدأ اللعب') : T('بدا مع الروبو', 'ابدأ مع الحاسوب')}</button><button class="btn alt" data-x="share">${T('صيفط الدعوة', 'أرسل الدعوة')}</button></div>
     <div class="row"><button class="btn alt" data-x="cancel">${T('سدّ الطابلة', 'أغلق الطاولة')}</button></div></div>`, x => {
