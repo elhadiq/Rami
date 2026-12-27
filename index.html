@@ -181,7 +181,7 @@ textarea.rep{width:100%;box-sizing:border-box;border-radius:10px;border:1px soli
 .box select,.box input[type=number]{font:inherit;font-size:16px;padding:6px;border-radius:8px;border:1px solid #bbb;min-width:90px;background:#fff;color:#111}
 .box input[type=checkbox]{width:24px;height:24px}
 .row.stick{position:sticky;top:-16px;z-index:3;margin:-4px 0 8px;padding:12px 0 8px;background:inherit;box-shadow:0 8px 8px -8px #0003}
-.box .note{font-size:13px;color:#555}.hsqr{display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;margin:8px 0;padding:8px;border:2px solid var(--gold);border-radius:12px;background:#fff}.hsqr svg{width:150px;height:150px;flex:none}.hsqr .hst{flex:1;min-width:160px;font-size:13px;line-height:1.5}.hsqr .hst b{direction:ltr;unicode-bidi:embed;font-size:15px}.box .ver{margin:8px 0 0;text-align:center;font-size:12px;color:#888;direction:rtl}.box .verbad{background:#fde8e6;border:2px solid #c0392b;border-radius:10px;padding:8px 10px;color:#8b1a10;font-weight:700}
+.box .note{font-size:13px;color:#555}.offapp{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:6px 0 10px;padding:8px 10px;border:2px solid var(--gold);border-radius:12px;background:#fff7e0;color:#4a3800;font-size:13px;line-height:1.5}.offapp .btn{margin-inline-start:auto;height:36px;padding:0 14px}.hsqr{display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;margin:8px 0;padding:8px;border:2px solid var(--gold);border-radius:12px;background:#fff}.hsqr svg{width:150px;height:150px;flex:none}.hsqr .hst{flex:1;min-width:160px;font-size:13px;line-height:1.5}.hsqr .hst b{direction:ltr;unicode-bidi:embed;font-size:15px}.box .ver{margin:8px 0 0;text-align:center;font-size:12px;color:#888;direction:rtl}.box .verbad{background:#fde8e6;border:2px solid #c0392b;border-radius:10px;padding:8px 10px;color:#8b1a10;font-weight:700}
 .ioshint{background:#fff7dc;border:1px solid #f2c14e;border-radius:12px;padding:6px 10px;margin:4px 0 8px;font-size:13.5px;line-height:1.45;text-align:right}
 .ioshint ol{margin:4px 0;padding-right:20px}.ioshint .btn{height:30px;min-width:0;font-size:12.5px;padding:0 12px}
 .hand-show{display:flex;flex-wrap:wrap;direction:ltr;gap:2px;justify-content:center;margin:2px 0 6px}
@@ -5960,7 +5960,8 @@ function netUi(why) {
 }
 function showFriends() {
   modal(`<h2>${T('لعب مع الصحاب', 'العب مع الأصدقاء')}</h2>
-    <p>${lanOK() ? T('كل واحد فتيليفونو. بالأنترنيت، ولا بلا أنترنيت: كونو فنفس الويفي، ولا واحد يشعل الهوتسبوت والآخرين يدخلو ليه.', 'كل لاعب في هاتفه. بالإنترنت، أو بدونه: كونوا على نفس الويفي، أو يشغل أحدكم نقطة الاتصال ويدخل إليها الآخرون.') : T('كل واحد فتيليفونو، خاص الأنترنيت. بلا أنترنيت (نفس الويفي ولا الهوتسبوت) خاص التطبيق ديال أندرويد.', 'كل لاعب في هاتفه، ويلزم الإنترنت. بدون إنترنت (نفس الويفي أو نقطة الاتصال) يلزم تطبيق أندرويد.')}</p>
+    <p>${lanOK() ? T('كل واحد فتيليفونو. بالأنترنيت، ولا بلا أنترنيت: كونو فنفس الويفي، ولا واحد يشعل الهوتسبوت والآخرين يدخلو ليه.', 'كل لاعب في هاتفه. بالإنترنت، أو بدونه: كونوا على نفس الويفي، أو يشغل أحدكم نقطة الاتصال ويدخل إليها الآخرون.') : T('كل واحد فتيليفونو، خاص الأنترنيت.', 'كل لاعب في هاتفه، ويلزم الإنترنت.')}</p>
+    ${!lanOK() && canGetApk() ? `<div class="offapp"><b>${T('ما عندكمش الأنترنيت؟', 'ليس لديكم إنترنت؟')}</b> ${T('نزّلو التطبيق ولعبو بلا أنترنيت: واحد كيحلّ الطابلة، والآخرين كيسكانيو QR وصافي.', 'حمّلوا التطبيق والعبوا بدون إنترنت: أحدكم يفتح الطاولة، والآخرون يمسحون رمز QR فقط.')}<button class="btn pri" data-x="apk">${T('نزّل التطبيق', 'حمّل التطبيق')}</button></div>` : ''}
     <label class="fld">${T('سميتك', 'اسمك')} <input id="nNick" maxlength="14" value="${esc(prefs.nick || '')}" placeholder="${T('سميتك', 'اسمك')}"></label>
     <div class="row"><button class="btn big" data-x="host">${T('حلّ طابلة', 'افتح طاولة')}<br><small>${T('وعطي الكود لصحابك', 'وأعط الرمز لأصدقائك')}</small></button><button class="btn big" data-x="join">${T('دخل لطابلة', 'ادخل إلى طاولة')}<br><small>${T('عندك الكود', 'عندك الرمز')}</small></button></div>
     ${hsOK() ? `<div class="row"><button class="btn big" data-x="hostoff">${T('حلّ طابلة بلا أنترنيت', 'افتح طاولة بدون إنترنت')}<br><small>${T('هوتسبوت ديال اللعبة، وصحابك كيسكانيو QR', 'نقطة اتصال للعبة، وأصدقاؤك يمسحون رمز QR')}</small></button></div>` : ''}
@@ -5969,6 +5970,7 @@ function showFriends() {
     const nk = $('nNick') && $('nNick').value.trim(); if (nk) { prefs.nick = nk.slice(0, 14); save(); }
     if (x === 'host') askNetSize(); else if (x === 'join') askCode(); else if (x === 'hostoff') askNetSize(true);
     else if (x && x.startsWith('lan:')) clientJoin(x.slice(4));
+    else if (x === 'apk') getApk();
   }, true);
   nearWatch();
 }
