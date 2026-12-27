@@ -122,6 +122,7 @@ html[data-back=black]{--bkc:#1b1b1f;--bk:radial-gradient(circle,#f2c14e 0 1.2px,
 .btn.red{background:var(--red);color:#fff}
 .btn:disabled,.btn[data-off]{opacity:.33}
 textarea.rep{width:100%;box-sizing:border-box;border-radius:10px;border:1px solid #0003;padding:8px;font:15px/1.4 Cairo,sans-serif;resize:none;user-select:text;-webkit-user-select:text}
+#bUndo{min-width:64px;padding:0 9px;font-weight:900;font-size:14px}#bUndo span{font:900 14px Cairo,sans-serif}#bUndo.wait{opacity:.55}#uask{position:fixed;top:70px;left:50%;transform:translateX(-50%);z-index:8;display:none;min-width:260px;max-width:92vw;background:#fbf7ec;color:#1b1b1b;border-radius:14px;padding:8px 12px;box-shadow:0 8px 30px #000a;border:2px solid #f2c14e;direction:rtl;font-size:14px;text-align:center}#uask.on{display:block}#uask .row{margin-top:6px;justify-content:center}#uask .vs{font-size:12px;color:#555}
 #bChat{position:relative;min-width:72px;padding:0 10px;background:#f2c14e;color:#2c2000;font-weight:900;font-size:14px;border:0}#bChat span{font:900 14px Cairo,sans-serif}#bChat.dot::after{content:'';position:absolute;top:3px;right:3px;width:9px;height:9px;border-radius:50%;background:#e74c3c;border:2px solid #fff}
 .chatb{position:fixed;z-index:9;pointer-events:none;max-width:220px;background:#fff;color:#1d1d1d;border-radius:14px;padding:4px 11px;font:700 14px/1.35 Cairo,sans-serif;box-shadow:0 3px 10px #0006;animation:chatb 3.8s forwards;overflow-wrap:anywhere}
 @keyframes chatb{0%{opacity:0;transform:scale(.7)}8%{opacity:1;transform:scale(1)}85%{opacity:1}100%{opacity:0}}
@@ -322,6 +323,7 @@ textarea.rep{width:100%;box-sizing:border-box;border-radius:10px;border:1px soli
     <h1>الرامي</h1>
     <small id="roundLbl"></small>
     <button class="ib" id="bChat" aria-label="الشات" style="display:none">💬 <span>شات</span></button>
+    <button class="ib" id="bUndo" aria-label="رجّع" style="display:none">↶ <span>رجّع</span></button>
     <button class="ib" id="bSound" aria-label="الصوت">♪</button>
     <button class="ib" id="bScore">النقاط</button>
   </header>
@@ -614,6 +616,7 @@ textarea.rep{width:100%;box-sizing:border-box;border-radius:10px;border:1px soli
   }
 
   function startRound(state, again) {
+    state.undo = null;
     state.round++;
     var deck = shuffle(makeDeck(state.settings), state);
     state.players.forEach(function (p) { p.hand = []; p.opened = false; });
@@ -920,6 +923,53 @@ textarea.rep{width:100%;box-sizing:border-box;border-radius:10px;border:1px soli
     return n;
   }
 
+  /* ---------- الرجوع: going back on one's own last move ----------
+   * Before each move a player makes (taking القاع, giving it back, laying down, sticking, discarding) the
+   * state is kept. Only that player can go back, one move at a time, until another person (not a computer)
+   * plays, or he draws from الكومة himself (he has seen that card), or the round ends. The computer
+   * players' moves after his are undone with his. state.undo = { p, stack: [{ snap, k, c }] } */
+  function snapOf(state) { var u = state.undo; state.undo = null; var s = JSON.parse(JSON.stringify(state)); state.undo = u; return s; }
+  function isHuman(state, i) { return !!(state.players[i] && state.players[i].human); }
+  function tracked(fn, kind) {
+    return function (state) {
+      var me = state.current, snap = snapOf(state), r = fn.apply(null, arguments);
+      if (!r || !r.ok) return r;
+      if (r.won || r.ended || r.redeal || state.phase === 'roundEnd' || state.phase === 'gameOver') { state.undo = null; return r; }
+      if (kind === 'draw') {                                    // a card from الكومة has been seen
+        if (me === (state.undo && state.undo.p) || isHuman(state, me)) state.undo = null;
+        return r;
+      }
+      if (!isHuman(state, me)) return r;                        // a computer's move: undone with the human's
+      var c = kind === 'discard' ? snap.players[me].hand[findIdx(snap.players[me].hand, arguments[1])]
+        : kind === 'add' ? snap.players[me].hand[findIdx(snap.players[me].hand, arguments[1])]
+        : kind === 'take' ? r.card : null;
+      var stack = state.undo && state.undo.p === me ? state.undo.stack : [];
+      stack.push({ snap: snap, k: kind, c: c || null });
+      if (stack.length > 12) stack.shift();
+      state.undo = { p: me, stack: stack };
+      return r;
+    };
+  }
+  // what the next «رجوع» would take back (for the button and the question to the others)
+  function undoInfo(state) {
+    var u = state.undo;
+    if (!u || !u.stack || !u.stack.length || (state.phase !== 'draw' && state.phase !== 'play')) return null;
+    var top = u.stack[u.stack.length - 1];
+    return { p: u.p, k: top.k, c: top.c, turns: top.snap.turns, n: u.stack.length };
+  }
+  function undo(state) {
+    var inf = undoInfo(state);
+    if (!inf) return fail('ما كاين حتى حركة نرجعو فيها');
+    var u = state.undo, top = u.stack.pop(), keep = { stack: u.stack, block: state.undoBlock };
+    Object.keys(state).forEach(function (k) { delete state[k]; });
+    Object.keys(top.snap).forEach(function (k) { state[k] = top.snap[k]; });
+    state.undo = keep.stack.length ? { p: inf.p, stack: keep.stack } : null;
+    if (keep.block !== undefined) state.undoBlock = keep.block;
+    log(state, { t: 'undo', p: inf.p });
+    return { ok: true, p: inf.p, k: inf.k, c: inf.c };
+  }
+  function untracked(fn) { return function (state) { var r = fn.apply(null, arguments); if (r && r.ok) state.undo = null; return r; }; }
+
   var Engine = {
     DEFAULTS: DEFAULTS, SUIT_SYMBOLS: SUIT_SYMBOLS, RANK_LABELS: RANK_LABELS,
     makeDeck: makeDeck, rand: rand, shuffle: shuffle,
@@ -927,9 +977,10 @@ textarea.rep{width:100%;box-sizing:border-box;border-radius:10px;border:1px soli
     analyzeMeld: analyzeMeld, meldPoints: meldPoints, meldValue: meldValue, jokersIn: jokersIn,
     extendMeld: extendMeld, swapJoker: swapJoker, openingInfo: openingInfo, openingNeeds: openingNeeds,
     newGame: newGame, startRound: startRound, fourJokers: fourJokers, openingRequired: openingRequired, nextRound: nextRound, nextAlive: nextAlive, aliveList: aliveList,
-    drawStock: drawStock, canTakeDiscard: canTakeDiscard, takeDiscard: takeDiscard, returnDiscard: returnDiscard,
-    layMelds: layMelds, addModes: addModes, addToMeld: addToMeld, discard: discard,
-    handPenalty: handPenalty, autoTimeout: autoTimeout, sortCards: sortCards, countCards: countCards, findIdx: findIdx
+    drawStock: tracked(drawStock, 'draw'), canTakeDiscard: canTakeDiscard, takeDiscard: tracked(takeDiscard, 'take'), returnDiscard: tracked(returnDiscard, 'return'),
+    layMelds: tracked(layMelds, 'lay'), addModes: addModes, addToMeld: tracked(addToMeld, 'add'), discard: tracked(discard, 'discard'),
+    undo: undo, undoInfo: undoInfo,
+    handPenalty: handPenalty, autoTimeout: untracked(autoTimeout), sortCards: sortCards, countCards: countCards, findIdx: findIdx
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
   else root.RamiEngine = Engine;
@@ -1652,6 +1703,7 @@ function render(dealt) {
   $('rotMsg').textContent = L('أدر الهاتف بالعرض لتلعب براحة'); $('bPortrait').textContent = L('العب عموديا');
   $('bSound').className = 'ib' + (prefs.sound ? '' : ' off');
   $('bChat').style.display = NET.role && S.net && S.players.filter(p => p.cid).length > 1 ? '' : 'none';
+  undoBtn();
   const st = seats();
   const prevCnt = {}; document.querySelectorAll('.opp').forEach(o => prevCnt[o.dataset.i] = o.querySelector('.cnt') && o.querySelector('.cnt').textContent);
   $('oL').innerHTML = st.L ? L(oppHTML(st.L, 'v')) : '';
@@ -1919,6 +1971,46 @@ function measureHand(h) {
 addEventListener('resize', () => { if (S) { fitHand(true); fitDisc(true); fitTable(true); } });
 // the Cairo font can arrive after the first measure: measure again once it is in
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (S) { fitHand(true); fitDisc(true); fitTable(true); } });
+/* ---------- «رجّع»: going back on your own last move ----------
+ * Against the computer it is done at once, once in a turn. With friends every other connected player must
+ * accept (see net.js); there is no limit on how many times one may ask. */
+const UNDO_WHAT = { discard: ['لحتي', 'رميتَ'], take: ['هزّيتي من القاع', 'أخذتَ من القاع'], 'return': ['رجّعتي ورقة القاع', 'رددتَ ورقة القاع'], lay: ['هبطتي', 'أنزلتَ'], add: ['لصقتي', 'ألصقتَ'] };
+function undoWhat(inf, third) {
+  const w = UNDO_WHAT[inf.k] || ['لعبتي', 'لعبتَ'];
+  let t = third ? { discard: T('لاح', 'رمى'), take: T('هزّ من القاع', 'أخذ من القاع'), 'return': T('رجّع ورقة القاع', 'ردّ ورقة القاع'), lay: T('هبط', 'أنزل'), add: T('لصق', 'ألصق') }[inf.k] : T(w[0], w[1]);
+  return t + (inf.c ? ' ' + cardName(inf.c) : '');
+}
+// my own last move that can be taken back now, or null
+function myUndo() {
+  if (!S || dealing) return null;
+  if (NET.role === 'client') { const u = S.ui; return u && u.p === 0 && (S.phase === 'draw' || S.phase === 'play') ? u : null; }
+  const u = E.undoInfo(S); return u && u.p === 0 ? u : null;
+}
+// computers only at the table (solo, or a friends' table where nobody else is here): once in a turn
+function undoKey(u) { return u.p + ':' + u.turns; }
+function soloUndo() { return !NET.role || !(S.players || []).some((p, i) => i !== 0 && p.cid && !p.off); }
+function undoBtn() {
+  const b = $('bUndo'); if (!b) return;
+  const u = myUndo(), show = !!u && !(soloUndo() && NET.role !== 'client' && S.undoBlock === undoKey(u));
+  b.style.display = show ? '' : 'none'; b.classList.toggle('wait', !!NET.undoMine);
+}
+// run fn once nothing is moving on the table (stops the computers' turn at its next step)
+let pendingUndo = null;
+function whenCalm(fn) { pendingUndo = fn; const t = () => { if (!pendingUndo) return; if (busy || dealing) return setTimeout(t, 60); const f = pendingUndo; pendingUndo = null; f(); }; t(); }
+function undoApply(soloOnce) {
+  const u = E.undoInfo(S); if (!u) return false;
+  const r = E.undo(S); if (!r.ok) return false;
+  if (soloOnce) S.undoBlock = undoKey(u);
+  sel.clear(); staged = []; lastNew = null; popMelds.clear(); if (typeof killDrag === 'function' && drag) killDrag();
+  snd('tick'); save(); render();
+  return r;
+}
+function requestUndo() {
+  const u = myUndo(); if (!u) return;
+  if (NET.role) return netUndoAsk(u);
+  if (S.undoBlock === undoKey(u)) return toast(T('الرجوع مرة وحدة فالنوبة', 'الرجوع مرة واحدة في الدور'), false);
+  whenCalm(() => { if (undoApply(true)) { say(T('رجعتي فـ: ', 'تراجعتَ عن: ') + undoWhat(u)); render(); kick(); } });
+}
 /* ---------- human actions ---------- */
 function act(res, okMsg) {
   if (!res.ok) { say(res.err, true); render(); return false; }
@@ -2268,6 +2360,7 @@ async function kick() {
     while ((S.phase === 'draw' || S.phase === 'play') && !S.players[S.current].human && !S.redeal) {
       const i = S.current, ms = SPEED[prefs.speed] || 420;
       note = ''; render(); await wait(ms);
+      if (pendingUndo || S.current !== i) break;
       if (S.phase === 'draw') {
         if (AI.decideDraw(S) === 'take') {
           const from = rectOf(discEl()), t = E.takeDiscard(S);
@@ -2283,7 +2376,7 @@ async function kick() {
         if (S.redeal) break;
         save(); render(); await wait(ms * .5);
       }
-      if (S.redeal || S.current !== i) break;
+      if (S.redeal || S.current !== i || pendingUndo) break;
       const acts = AI.playTurn(clone(S));
       let broke = false;
       for (const a of acts) {
@@ -2324,7 +2417,9 @@ async function kick() {
         save(); render();
         if (S.phase !== 'draw' && S.phase !== 'play') break;
         if (a.type !== 'discard') await wait(ms * .45);
+        if (pendingUndo || S.current !== i) break;
       }
+      if (pendingUndo) break;
       if (S.redeal) break;
       if (broke && S.current === i && S.phase === 'play') AI.playTurn(S); // safety net
       save();
@@ -2509,7 +2604,7 @@ function showScores() {
 }
 
 // a problem report: the player writes it, and their own mail app sends it to the game's author
-const APP_VER = '2.3', REPORT_TO = '';
+const APP_VER = '2.4', REPORT_TO = '';
 function showReport(draft) {
   modal(`<h2>${T('صيفط شكاية', 'أرسل شكوى')}</h2>
     <p class="note">${T('كتب شنو وقع ليك، ومن بعد «صيفط» كتحل ليك الإيميل ديالك والميساج واجد.', 'اكتب ما حدث، ثم «أرسل» يفتح بريدك والرسالة جاهزة.')}</p>
@@ -2742,6 +2837,7 @@ document.addEventListener('click', e => {
   if (t === $('modal')) return;
   if (t.closest('#bMenu')) return showMenu();
   if (t.closest('#bChat')) return showChat();
+  if (t.closest('#bUndo')) return requestUndo();
   if (t.closest('#bScore')) return showScores();
   if (t.closest('#bSound')) { prefs.sound = !prefs.sound; save(); render(); snd('tick'); return; }
   if (t.closest('#pStock')) return onStock();
@@ -3048,6 +3144,8 @@ function hostMsg(msg) {
   if (msg.t === 'ping') { if (NET.started && (msg.seq || 0) < NET.seq) netPushNow(k); }
   else if (msg.t === 'rtc' && msg.kind === 'offer') rtcAnswer(msg.f, msg.sdp);
   else if (msg.t === 'act') { NET.hq.push({ k, a: msg.a }); hostRun(); }
+  else if (msg.t === 'undoReq') hostUndoAsk(k);
+  else if (msg.t === 'undoAns') hostUndoAns(k, msg.id, !!msg.yes);
   else if (msg.t === 'chat') hostChat(k, msg);
   else if (msg.t === 'bye') {
     if (!NET.started) { NET.seats[k] = { kind: 'ai' }; hostLobbyAll(); if ($('box').querySelector('.lobby')) showLobby(); }
@@ -3088,7 +3186,9 @@ function netNewGame() {
 // what friend k may see: his seat first, the others' hands and the stock hidden
 function viewFor(k) {
   const n = S.players.length, R = i => (i - k + n) % n;
-  const v = clone(S);
+  const keepU = S.undo; S.undo = null;
+  const v = clone(S); S.undo = keepU;
+  const ui = E.undoInfo(S); v.ui = ui ? { p: R(ui.p), k: ui.k, c: ui.c, turns: ui.turns } : null; delete v.undoBlock;
   delete v.uiOrder; delete v.park; delete v.openTurn; v.rng = 0;
   const hide = v.phase === 'draw' || v.phase === 'play';
   v.players = new Array(n);
@@ -3192,6 +3292,87 @@ async function hostApply(i, a) {
   kick();
 }
 
+/* ---------- «رجّع» at a friends' table ----------
+ * The player asks; the host asks every other connected person (computers don't vote). All must accept;
+ * one «لا», or no answer in 25 s, refuses it. If another person plays meanwhile, it can no longer be done.
+ * The host applies it, so every phone gets the same table. No limit on how many times one may ask. */
+const UNDO_WAIT = 25000;
+function netUndoAsk(u) {
+  if (NET.undoMine) return toast(T('كنتسناو جواب الصحاب…', 'ننتظر جواب الأصدقاء…'), true);
+  NET.undoMine = true; undoBtn();
+  toast(T('طلبتي ترجع فـ: ', 'طلبتَ التراجع عن: ') + undoWhat(u), true);
+  if (NET.role === 'client') { netSend('h', { t: 'undoReq' }); NET.timers.push(setTimeout(() => { if (NET.undoMine) { NET.undoMine = false; undoBtn(); } }, UNDO_WAIT + 8000)); }
+  else hostUndoAsk(0);
+}
+function hostUndoAsk(k) {
+  const u = E.undoInfo(S), who = S.players[k];
+  const no = why => { if (k === 0) undoResShow({ ok: false, mine: true, why }); else netSend(NET.seats[k].cid, { t: 'undoRes', ok: false, mine: true, why }); };
+  if (!u || u.p !== k) return no(T('ما بقاش ممكن', 'لم يعد ممكنا'));
+  if (NET.undo) return no(T('كاين طلب آخر دابا', 'هناك طلب آخر الآن'));
+  const voters = S.players.map((p, i) => i).filter(i => i !== k && (i === 0 || (S.players[i].cid && !S.players[i].off)));
+  const key = undoKey(u) + ':' + u.k + ':' + (u.c ? u.c.id : '');
+  if (!voters.length) {   // only computers to ask: they accept, once in a turn
+    if (S.undoBlock === undoKey(u)) return no(T('الرجوع مرة وحدة فالنوبة', 'الرجوع مرة واحدة في الدور'));
+    return hostUndoDo({ k, key, u, once: true });
+  }
+  const id = rid();
+  NET.undo = { id, k, key, u, voters: new Set(voters), yes: new Set() };
+  NET.undo.timer = setTimeout(() => hostUndoEnd(id, false, T('ما جاوبش فالوقت', 'لم يجب في الوقت')), UNDO_WAIT);
+  const ask = { t: 'undoAsk', id, name: who.nick || who.name, k: u.k, c: u.c, wait: UNDO_WAIT };
+  voters.forEach(i => { if (i === 0) undoAskShow(ask); else netSend(NET.seats[i].cid, ask); });
+}
+function hostUndoAns(i, id, yes) {
+  const q = NET.undo; if (!q || q.id !== id || !q.voters.has(i)) return;
+  if (!yes) return hostUndoEnd(id, false, (S.players[i].nick || S.players[i].name) + ' ' + T('ما قبلش', 'لم يقبل'));
+  q.yes.add(i);
+  if ([...q.voters].every(v => q.yes.has(v) || (v !== 0 && S.players[v].off))) hostUndoEnd(id, true);
+}
+function hostUndoEnd(id, ok, why) {
+  const q = NET.undo; if (!q || q.id !== id) return;
+  clearTimeout(q.timer); NET.undo = null;
+  if (ok) return hostUndoDo(q);
+  const res = { t: 'undoRes', id, ok: false, why: why || '' };
+  undoResFor(q.k, res, q.voters);
+}
+function hostUndoDo(q) {
+  whenCalm(() => {
+    const u = E.undoInfo(S), now = u && u.p === q.k ? undoKey(u) + ':' + u.k + ':' + (u.c ? u.c.id : '') : '';
+    const res = { t: 'undoRes', id: q.id || '', ok: false, why: T('اللعب تبدّل، ما بقاش ممكن', 'تغيرت اللعبة، لم يعد ممكنا') };
+    if (now === q.key && undoApply(q.once)) { res.ok = true; res.why = ''; res.name = S.players[q.k].nick || S.players[q.k].name; res.k = q.u.k; res.c = q.u.c; }
+    undoResFor(q.k, res, q.voters || new Set());
+    if (res.ok) kick();
+  });
+}
+// tell everybody the outcome: the one who asked, and the others
+function undoResFor(k, res, voters) {
+  S.players.forEach((p, i) => {
+    if (i !== k && !voters.has(i) && !res.ok) return;
+    const m = Object.assign({}, res, { mine: i === k });
+    if (i === 0) undoResShow(m); else if (p.cid && NET.seats[i]) netSend(NET.seats[i].cid, m);
+  });
+}
+// a friend asks: the small panel with «قبل» / «لا» (it does not cover the table, and stays until answered)
+function undoAskShow(m) {
+  let el = $('uask');
+  if (!el) { el = document.createElement('div'); el.id = 'uask'; document.body.appendChild(el); el.addEventListener('click', e => { const b = e.target.closest('[data-u]'); if (!b) return; undoAnswer(el.dataset.id, b.dataset.u === '1'); }); }
+  el.dataset.id = m.id;
+  el.innerHTML = `<div><b>${esc(m.name || '')}</b> ${T('بغا يرجع فـ:', 'يريد التراجع عن:')} ${undoWhat({ k: m.k, c: m.c }, true)}</div>
+    <div class="row"><button class="btn" data-u="1">${T('قبل', 'اقبل')}</button><button class="btn alt" data-u="0">${T('لا', 'لا')}</button></div><div class="vs">${T('إلا ما جاوبتيش، ما كيرجعش', 'إن لم تجب، لا يتم التراجع')}</div>`;
+  el.className = 'on'; snd('tick'); buzz(15);
+  clearTimeout(NET.uaskT); NET.uaskT = setTimeout(() => { if (el.dataset.id === m.id) el.className = ''; }, (m.wait || UNDO_WAIT) + 1500);
+}
+function undoAnswer(id, yes) {
+  const el = $('uask'); if (el) el.className = '';
+  if (NET.role === 'host') hostUndoAns(0, id, yes); else netSend('h', { t: 'undoAns', id, yes });
+}
+function undoResShow(m) {
+  const el = $('uask'); if (el && el.className && (!m.id || el.dataset.id === m.id)) el.className = '';
+  if (m.mine) { NET.undoMine = false; undoBtn(); }
+  if (m.ok) toast(m.mine ? T('رجعتي فـ: ', 'تراجعتَ عن: ') + undoWhat({ k: m.k, c: m.c }) : (m.name || '') + ' ' + T('رجع فـ: ', 'تراجع عن: ') + undoWhat({ k: m.k, c: m.c }, true), true);
+  else if (m.mine) toast(T('ما تقبلش الرجوع', 'لم يُقبل التراجع') + (m.why ? ': ' + m.why : ''), false);
+  else if (m.why) toast(T('ما رجعش', 'لم يتم التراجع') + ': ' + m.why, false);
+}
+
 /* ---------- friend (client) ---------- */
 function clientJoin(code, resume) {
   if (!resume) dropSaved();
@@ -3233,6 +3414,8 @@ function clientMsg(msg) {
   }
   else if (msg.t === 'rtc' && msg.kind === 'answer') { const pc = NET.pc.h; if (pc && pc.signalingState === 'have-local-offer') pc.setRemoteDescription({ type: 'answer', sdp: String(msg.sdp) }).catch(() => rtcDrop('h')); }
   else if (msg.t === 'err') { clientDone(); say(msg.e, true); render(); }
+  else if (msg.t === 'undoAsk') undoAskShow(msg);
+  else if (msg.t === 'undoRes') undoResShow(msg);
   else if (msg.t === 'pause') {
     try { localStorage.setItem('rami.saved', JSON.stringify({ role: 'client', code: NET.code, at: Date.now(), names: S ? S.players.map(p => p.name) : [], seat: NET.seat })); } catch (e) {}
     netClose(); localStorage.removeItem('rami.join');
