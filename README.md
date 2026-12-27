@@ -19,3 +19,5 @@ http://svg-cards.sourceforge.net
 ## تطبيق أندرويد
 
 التطبيق كاين فالموقع: ☰ ثم «نزّل التطبيق (أندرويد)»، ولا مباشرة [download/rami.apk](https://elhadiq.github.io/Rami/download/rami.apk). كيتحدّث مع كل نسخة ديال الموقع.
+
+رمز QR ديال الهوتسبوت: qrcode-generator ديال Kazuhiko Arase (رخصة MIT).
